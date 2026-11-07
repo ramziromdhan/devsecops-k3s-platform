@@ -1,12 +1,37 @@
+# ==================================================
+# Environment variables and secrets
+# ==================================================
+*.env
+.env
+.env.*
+.env*
+!.env.example
+.env.test
+.secrets.env
+.dd-config
+
+# Cryptographic keys and certificates
+*.key
+*.pem
+cosign.key
+
+# ==================================================
+# Python
+# ==================================================
 __pycache__/
 *.py[cod]
 .venv/
 venv/
-*.env
-.env
+
+# ==================================================
+# Logs and temporary files
+# ==================================================
 *.log
-*.json
-!package.json
+/tmp/
+
+# ==================================================
+# Security reports and artifacts
+# ==================================================
 trivy-report.json
 kube-bench-report.txt
 kube-hunter-report.json
@@ -16,38 +41,27 @@ bandit-report.json
 semgrep-report.json
 kubesec-report.json
 hadolint-report.sarif
-/tmp/
-.secrets.env
 
-# Security test artifacts and reports
+# Security test results
 tests/security/results/
 tests/security/sqlmap-results/
 tests/security/zap-results/
 tests/security/*-results.txt
+
+# ==================================================
+# Database and generated files
+# ==================================================
 *.sqlite
+*.tar
 *.html
+
+# ==================================================
+# JSON files (except package.json)
+# ==================================================
 *.json
-.env.test
-.dd-config
-cosign.key
-cosign.key
-*.key
-*.tar
-.env*
+!package.json
+
+# ==================================================
+# Project-specific generated files
+# ==================================================
 services/file-service/main
-tests/security/results/
-*.key
-*.tar
-*.pem
-.env*
-services/file-service/main
-tests/security/results/
-*.key
-*.tar
-*.pem
-.env*
-services/file-service/main
-tests/security/results/
-services/file-service/main
-tests/security/results/
-tests/security/sqlmap-results/
