@@ -1,20 +1,22 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: file-service-go
-  namespace: devsecops-prod
+  name: {{ include "file-service.fullname" . }}
   labels:
-    app: file-service-go
+    app: file-service
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      app: file-service-go
+      app: file-service
   template:
     metadata:
       labels:
-        app: file-service-go
+        app: file-service
     spec:
+      serviceAccountName: app-service
+      imagePullSecrets:
+        - name: gitlab-registry
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -43,7 +45,7 @@ spec:
               echo "❌ MinIO failed to respond after 120 seconds"
               exit 1
       containers:
-        - name: file-service-go
+        - name: file-service
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
@@ -54,7 +56,6 @@ spec:
                 secretKeyRef:
                   name: app-db-secret
                   key: DATABASE_URL
-
             - name: JWT_SECRET_KEY
               valueFrom:
                 secretKeyRef:
@@ -63,27 +64,27 @@ spec:
             - name: MINIO_ENDPOINT
               valueFrom:
                 secretKeyRef:
-                  name: file-service-go-secret
+                  name: file-service-secret
                   key: MINIO_ENDPOINT
             - name: MINIO_PUBLIC_ENDPOINT
               valueFrom:
                 secretKeyRef:
-                  name: file-service-go-secret
+                  name: file-service-secret
                   key: MINIO_PUBLIC_ENDPOINT
             - name: MINIO_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: file-service-go-secret
+                  name: file-service-secret
                   key: MINIO_ACCESS_KEY
             - name: MINIO_SECRET_KEY
               valueFrom:
                 secretKeyRef:
-                  name: file-service-go-secret
+                  name: file-service-secret
                   key: MINIO_SECRET_KEY
             - name: MINIO_BUCKET
               valueFrom:
                 secretKeyRef:
-                  name: file-service-go-secret
+                  name: file-service-secret
                   key: MINIO_BUCKET
           securityContext:
             allowPrivilegeEscalation: false

@@ -2,7 +2,6 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: netpol-allow-prometheus-scrape
-  namespace: devsecops-prod
 spec:
   # Cible spécifiquement tes microservices
   podSelector:

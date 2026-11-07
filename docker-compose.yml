@@ -33,7 +33,8 @@ services:
     build: ./services/auth-service
     environment:
       DATABASE_URL:    postgresql://authuser:authpass@auth-db:5432/authdb
-      JWT_SECRET_KEY:  dev-secret-change-in-prod
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?à définir dans .env}
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?à définir dans .env}
     depends_on:
       auth-db:
         condition: service_healthy
@@ -45,7 +46,8 @@ services:
     build: ./services/app-service
     environment:
       DATABASE_URL:    postgresql://appuser:apppass@app-db:5432/appdb
-      JWT_SECRET_KEY:  dev-secret-change-in-prod
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?à définir dans .env}
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?à définir dans .env}
     depends_on:
       app-db:
         condition: service_healthy
@@ -56,7 +58,8 @@ services:
   file-service:
     build: ./services/file-service
     environment:
-      JWT_SECRET_KEY:  dev-secret-change-in-prod
+        JWT_SECRET_KEY: ${JWT_SECRET_KEY:?à définir dans .env}
+        POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?à définir dans .env}
     ports:
       - "8003:8003"
     volumes:

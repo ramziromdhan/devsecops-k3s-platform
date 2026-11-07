@@ -1,8 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Release.Name }}
-  namespace: devsecops-prod
+  name: {{ include "minio.fullname" . }}
   labels:
     app: minio
 spec:
@@ -15,6 +14,9 @@ spec:
       labels:
         app: minio
     spec:
+      serviceAccountName: app-service
+      imagePullSecrets:
+        - name: gitlab-registry
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

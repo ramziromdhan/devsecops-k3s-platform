@@ -15,3 +15,7 @@ resources:
   limits:
     cpu: "200m"
     memory: "128Mi"
+
+rateLimit:
+  api: 30r/m
+  login: 5r/m

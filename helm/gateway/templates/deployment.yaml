@@ -1,8 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: gateway
-  namespace: devsecops-prod
+  name: {{ .Release.Name }}
   labels:
     app: gateway
 spec:
@@ -14,7 +13,12 @@ spec:
     metadata:
       labels:
         app: gateway
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      serviceAccountName: app-service
+      imagePullSecrets:
+        - name: gitlab-registry
       automountServiceAccountToken: false
       securityContext:
         seccompProfile:

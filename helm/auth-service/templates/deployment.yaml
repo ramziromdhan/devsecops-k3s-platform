@@ -1,25 +1,22 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: auth-service
-  namespace: devsecops-prod
+  name: {{ include "file-service-go.fullname" . }}
   labels:
-    app: auth-service
+    app: file-service
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      app: auth-service
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 1
-      maxSurge: 1
+      app: file-service
   template:
     metadata:
       labels:
-        app: auth-service
+        app: file-service
     spec:
+      serviceAccountName: app-service
+      imagePullSecrets:
+        - name: gitlab-registry
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -28,8 +25,26 @@ spec:
         fsGroup: 1001
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: wait-for-minio
+          image: busybox:1.35
+          command: 
+            - 'sh'
+            - '-c'
+            - |
+              echo "Waiting for MinIO to be ready..."
+              for i in $(seq 1 60); do
+                if nc -zv minio 9000 2>/dev/null; then
+                  echo "✅ MinIO is ready!"
+                  exit 0
+                fi
+                echo "[$i/60] MinIO not ready yet, retrying..."
+                sleep 2
+              done
+              echo "❌ MinIO failed to respond after 120 seconds"
+              exit 1
       containers:
-        - name: auth-service
+        - name: file-service-go
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
@@ -38,16 +53,41 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: auth-db-secret
+                  name: app-db-secret
                   key: DATABASE_URL
             - name: JWT_SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: jwt-secret
                   key: JWT_SECRET_KEY
+            - name: MINIO_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: file-service-go-secret
+                  key: MINIO_ENDPOINT
+            - name: MINIO_PUBLIC_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: file-service-go-secret
+                  key: MINIO_PUBLIC_ENDPOINT
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: file-service-go-secret
+                  key: MINIO_ACCESS_KEY
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: file-service-go-secret
+                  key: MINIO_SECRET_KEY
+            - name: MINIO_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: file-service-go-secret
+                  key: MINIO_BUCKET
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
+            readOnlyRootFilesystem: false
             runAsNonRoot: true
             runAsUser: 1001
             capabilities:
@@ -58,17 +98,25 @@ spec:
             httpGet:
               path: /health
               port: {{ .Values.service.port }}
-            initialDelaySeconds: 10
+            initialDelaySeconds: 15
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           livenessProbe:
             httpGet:
               path: /health
               port: {{ .Values.service.port }}
-            initialDelaySeconds: 20
+            initialDelaySeconds: 30
             periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
           volumeMounts:
+            - name: uploads
+              mountPath: /tmp/uploads
             - name: tmp
               mountPath: /tmp
       volumes:
+        - name: uploads
+          emptyDir: {}
         - name: tmp
           emptyDir: {}

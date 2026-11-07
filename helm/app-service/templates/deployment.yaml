@@ -1,9 +1,9 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: app-service
-  namespace: devsecops-prod
+  name: {{ .Release.Name }}
   labels:
+    app.kubernetes.io/name: app-service
     app: app-service
 spec:
   replicas: {{ .Values.replicaCount }}
@@ -20,6 +20,9 @@ spec:
       labels:
         app: app-service
     spec:
+      serviceAccountName: app-service
+      imagePullSecrets:
+        - name: gitlab-registry
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

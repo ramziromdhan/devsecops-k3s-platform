@@ -2,76 +2,85 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: gateway-config
-  namespace: devsecops-prod
 data:
   default.conf: |
     server_tokens off;
-    limit_req_zone $binary_remote_addr zone=api:10m rate=30r/m;
+
+    # Ne pas écrire les jetons de partage dans les logs
+    map $request_uri $loggable_uri {
+        ~^/download/  "/download/[REDACTED]";
+        default       $request_uri;
+    }
+    log_format json escape=json
+      '{"time":"$time_iso8601","request_id":"$request_id","remote_addr":"$remote_addr",'
+      '"method":"$request_method","uri":"$loggable_uri","status":$status,'
+      '"request_time":$request_time,"upstream_status":"$upstream_status",'
+      '"user_agent":"$http_user_agent"}';
+
+    limit_req_zone $binary_remote_addr zone=api:10m   rate={{ .Values.rateLimit.api }};
+    limit_req_zone $binary_remote_addr zone=login:10m rate={{ .Values.rateLimit.login }};
+    limit_req_status 429;
 
     server {
         listen 80;
         server_name _;
-
+        access_log /dev/stdout json;     # au niveau server : remplace le log par défaut
         resolver kube-dns.kube-system.svc.cluster.local valid=5s ipv6=off;
-
-        limit_req zone=api burst=10 nodelay;
 
         add_header X-Frame-Options         "DENY"                            always;
         add_header X-Content-Type-Options  "nosniff"                         always;
-        add_header X-XSS-Protection        "1; mode=block"                   always;
+        add_header X-XSS-Protection        "0"                               always;
         add_header Referrer-Policy         "strict-origin-when-cross-origin" always;
+        add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;
+        add_header Cache-Control           "no-store"                        always;
+        add_header X-Request-ID            $request_id                       always;
 
-        location /auth/ {
-            set $auth http://auth-service.devsecops-prod.svc.cluster.local:8001;
+        proxy_set_header Host            $host;
+        proxy_set_header X-Real-IP       $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Request-ID    $request_id;
+        proxy_read_timeout 30s;
+
+        location = /auth/token {
+            limit_req zone=login burst=3 nodelay;
+            set $auth http://auth-service.{{ .Release.Namespace }}.svc.cluster.local:8001;
             proxy_pass $auth;
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
         }
-
+        location /auth/ {
+            limit_req zone=api burst=10 nodelay;
+            set $auth http://auth-service.{{ .Release.Namespace }}.svc.cluster.local:8001;
+            proxy_pass $auth;
+        }
         location /items {
-            set $app http://app-service.devsecops-prod.svc.cluster.local:8002;
+            limit_req zone=api burst=10 nodelay;
+            set $app http://app-service.{{ .Release.Namespace }}.svc.cluster.local:8002;
             proxy_pass $app;
-            proxy_set_header Authorization $http_authorization;
-            proxy_set_header Host $host;
         }
-
-        # Routes file-service Go (nouvelles routes)
         location /files/ {
-            set $file http://file-service.devsecops-prod.svc.cluster.local:8003;
+            limit_req zone=api burst=10 nodelay;
+            client_max_body_size 1m;      # JSON de contrôle ; à confirmer avec le code Go
+            set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
             proxy_pass $file;
-            proxy_set_header Authorization $http_authorization;
-            proxy_set_header Host $host;
-            client_max_body_size 500m;
         }
-
-        location /share {
-            set $file http://file-service.devsecops-prod.svc.cluster.local:8003;
+        location = /share {
+            limit_req zone=api burst=10 nodelay;
+            set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
             proxy_pass $file;
-            proxy_set_header Authorization $http_authorization;
-            proxy_set_header Host $host;
         }
-
         location /download/ {
-            set $file http://file-service.devsecops-prod.svc.cluster.local:8003;
+            limit_req zone=api burst=10 nodelay;
+            set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
             proxy_pass $file;
-            proxy_set_header Authorization $http_authorization;
-            proxy_set_header Host $host;
         }
-
-        # Route legacy upload (garde compatibilité)
         location /upload {
-            set $file http://file-service.devsecops-prod.svc.cluster.local:8003;
-            proxy_pass $file;
-            proxy_set_header Authorization $http_authorization;
+            limit_req zone=api burst=10 nodelay;
             client_max_body_size 10m;
+            set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
+            proxy_pass $file;
         }
-
-        location /health {
-            add_header X-Frame-Options         "DENY"                            always;
-            add_header X-Content-Type-Options  "nosniff"                         always;
-            add_header X-XSS-Protection        "1; mode=block"                   always;
-            add_header Referrer-Policy         "strict-origin-when-cross-origin" always;
-            add_header Content-Type            "application/json";
+        location = /health {
+            access_log off;               # les sondes k8s ne polluent pas les logs
+            default_type application/json;
             return 200 '{"status":"ok","service":"gateway"}';
         }
     }

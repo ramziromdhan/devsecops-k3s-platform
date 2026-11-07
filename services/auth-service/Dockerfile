@@ -21,6 +21,7 @@ RUN useradd --no-create-home --uid 1001 appuser
 WORKDIR /app
 COPY --from=builder /install /usr/local
 COPY app/ .
-USER appuser
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 1001
 EXPOSE 8001
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]

@@ -1,19 +1,26 @@
-FROM python:3.12-slim@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS builder
+FROM golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59 AS builder
+
+# Si vous n'utilisez pas de modules privés, vous pouvez retirer 'git'
+RUN apk add --no-cache ca-certificates
 
 WORKDIR /build
-COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-FROM python:3.12-slim@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf AS runtime
+COPY go.mod go.sum ./
+RUN go mod download
 
-RUN useradd --no-create-home --uid 1001 appuser
-WORKDIR /app
+COPY . .
 
-# Le file-service a besoin des droits pour écrire dans le dossier d'upload
-RUN mkdir -p /tmp/uploads && chown appuser:appuser /tmp/uploads
+# Ajout de -trimpath pour nettoyer les chemins de l'hôte
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -trimpath \
+    -ldflags="-w -s" \
+    -o file-service ./cmd/main.go
 
-COPY --from=builder /install /usr/local
-COPY app/ .
-USER appuser
+FROM scratch AS runtime
+
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=builder /build/file-service /file-service
+
 EXPOSE 8003
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8003"]
+
+ENTRYPOINT ["/file-service"]

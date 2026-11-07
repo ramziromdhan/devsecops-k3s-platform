@@ -1,0 +1,8 @@
+.git
+*.key
+*.pem
+.env*
+*.tar
+main
+tests/
+*.md
