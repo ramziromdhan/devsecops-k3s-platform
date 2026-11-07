@@ -9,8 +9,10 @@ from pydantic import BaseModel
 import os, socket, time
 from prometheus_fastapi_instrumentator import Instrumentator
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://appuser:apppass@app-db:5432/appdb")
-SECRET_KEY   = os.getenv("JWT_SECRET_KEY", "changeme-in-production-use-vault")
+DATABASE_URL = os.environ["DATABASE_URL"]
+SECRET_KEY   = os.environ["JWT_SECRET_KEY"]
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("JWT_SECRET_KEY trop court (32 caractères minimum)")
 ALGORITHM    = "HS256"
 
 engine = create_engine(DATABASE_URL)
