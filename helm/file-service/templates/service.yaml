@@ -1,13 +1,13 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: file-service-go
+  name: file-service
   labels:
-    app: file-service-go
+    app: file-service
     monitored: "true"
 spec:
   selector:
-    app: file-service-go
+    app: file-service
   ports:
     - name: http
       port: 8003

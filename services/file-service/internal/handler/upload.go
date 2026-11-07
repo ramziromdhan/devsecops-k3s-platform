@@ -145,7 +145,7 @@ func (h *Handler) CompleteUpload(c *gin.Context) {
 func (h *Handler) UploadDirect(c *gin.Context) {
     c.JSON(http.StatusOK, gin.H{
         "status":  "ok",
-        "service": "file-service-go",
+        "service": "file-service",
         "message": "Use POST /files/initiate for presigned upload",
     })
 }

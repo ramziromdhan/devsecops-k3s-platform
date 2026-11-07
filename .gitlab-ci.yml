@@ -37,7 +37,7 @@ build:
     - docker:24.0.5-dind
   parallel:
     matrix:
-      - SERVICE: [auth-service, app-service, file-service-go]
+      - SERVICE: [auth-service, app-service, file-service]
   script:
     - docker build -t ${SERVICE}:${CI_COMMIT_SHA} -t ${SERVICE}:1.0.0 -t ${SERVICE}:latest ./services/${SERVICE}/
     - docker save ${SERVICE}:${CI_COMMIT_SHA} ${SERVICE}:1.0.0 ${SERVICE}:latest > /tmp/${SERVICE}.tar
@@ -58,7 +58,7 @@ sca:
   needs: ["build"]
   parallel:
     matrix:
-      - SERVICE: [auth-service, app-service, file-service-go]
+      - SERVICE: [auth-service, app-service, file-service]
   script:
     - docker load < /tmp/${SERVICE}.tar
     - docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --severity CRITICAL --exit-code 1 --ignore-unfixed ${SERVICE}:${CI_COMMIT_SHA}
@@ -83,7 +83,7 @@ sign:
     - echo "$COSIGN_PRIVATE_KEY" | base64 -d > cosign.key
     # Exemple de signature pour les services
     - |
-      for service in auth-service app-service file-service-go; do
+      for service in auth-service app-service file-service; do
         if [ -f "/tmp/${service}.tar" ]; then
           cosign sign --key cosign.key --yes ${service}:${CI_COMMIT_SHA} || true
           echo "✅ ${service} signé"
@@ -104,7 +104,7 @@ deploy:
     - kubectl get nodes
     - kubectl create namespace devsecops-prod --dry-run=client -o yaml | kubectl apply -f -
     # Import des images dans containerd K3s local
-    - for service in auth-service app-service file-service-go; do
+    - for service in auth-service app-service file-service; do
         if [ -f "/tmp/${service}.tar" ]; then
           k3s ctr images import /tmp/${service}.tar || true;
         fi

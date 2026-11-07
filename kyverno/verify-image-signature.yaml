@@ -23,7 +23,7 @@ spec:
         - imageReferences:
             - "*/auth-service:*"
             - "*/app-service:*"
-            - "*/file-service-go:*"
+            - "*/file-service:*"
           attestors:
             - count: 1
               entries:

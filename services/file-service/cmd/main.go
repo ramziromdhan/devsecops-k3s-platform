@@ -35,7 +35,7 @@ func main() {
 
     // Health check
     r.GET("/health", func(c *gin.Context) {
-        c.JSON(200, gin.H{"status": "ok", "service": "file-service-go"})
+        c.JSON(200, gin.H{"status": "ok", "service": "file-service"})
     })
 
     // Routes protégées par JWT
