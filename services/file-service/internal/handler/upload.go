@@ -10,8 +10,8 @@ import (
     "github.com/gin-gonic/gin"
     "github.com/google/uuid"
     _ "github.com/lib/pq"
-    "github.com/ramziromdhan/devsecops-microservices/file-service/config"
-    "github.com/ramziromdhan/devsecops-microservices/file-service/internal/storage"
+    "gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/config"
+    "gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/storage"
 )
 
 type Handler struct {

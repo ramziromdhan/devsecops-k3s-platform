@@ -5,11 +5,12 @@ from sqlalchemy import create_engine, Column, Integer, String, Boolean, DateTime
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
 from passlib.context import CryptContext
-from jose import JWTError, jwt
 from datetime import datetime, timedelta
 from pydantic import BaseModel, EmailStr
 import os, socket, time
 from prometheus_fastapi_instrumentator import Instrumentator
+import jwt
+from jwt.exceptions import InvalidTokenError
 
 DATABASE_URL = os.environ["DATABASE_URL"]          # KeyError au démarrage si absent
 SECRET_KEY   = os.environ["JWT_SECRET_KEY"]
@@ -89,7 +90,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         email: str = payload.get("sub")
         if email is None:
             raise credentials_exception
-    except JWTError:
+    except InvalidTokenError:
         raise credentials_exception
     user = db.query(User).filter(User.email == email).first()
     if user is None:
