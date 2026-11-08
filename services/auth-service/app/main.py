@@ -138,7 +138,8 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
             detail="Incorrect credentials"
         )
     token = create_access_token(data={"sub": user.email})
-    return {"access_token": token, "token_type": "bearer"}
+    # "bearer" is the OAuth2 token scheme name (RFC 6750), not a password
+    return {"access_token": token, "token_type": "bearer"}  # nosec B105
 
 @app.get("/auth/me")
 def get_me(current_user: User = Depends(get_current_user)):
