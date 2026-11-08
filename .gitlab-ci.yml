@@ -10,6 +10,7 @@ stages:
 
 variables:
   GIT_DEPTH: "0"
+  GIT_STRATEGY: clone
   GITLEAKS_VERSION: "8.30.1"
 
 gitleaks:
@@ -26,3 +27,49 @@ gitleaks:
     when: always
     paths:
       - gitleaks-report.json
+
+semgrep:
+  stage: security
+  tags: [ci]
+  image: semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+  script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    # 1) rapport complet : sans --error, Semgrep sort en 0 même avec des résultats
+    - semgrep scan --config p/security-audit --config p/owasp-top-ten --metrics=off --json-output=semgrep-report.json services/
+    # 2) barrière : échoue si un résultat de sévérité ERROR existe
+    - semgrep scan --config p/security-audit --config p/owasp-top-ten --metrics=off --severity ERROR --error services/
+  artifacts:
+    when: always
+    paths:
+      - semgrep-report.json
+
+bandit:
+  stage: security
+  tags: [ci]
+  image: python:3.12-slim@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf
+  script:
+    - pip install --no-cache-dir bandit==1.9.4
+    # 1) rapport complet : --exit-zero ne bloque pas
+    - bandit -r services -f json -o bandit-report.json --exit-zero
+    # 2) barrière : toute détection fait échouer le job
+    - bandit -r services
+  artifacts:
+    when: always
+    paths:
+      - bandit-report.json
+
+trivy-deps:
+  stage: security
+  tags: [ci]
+  image:
+    name: ghcr.io/aquasecurity/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+    entrypoint: [""]
+  script:
+    # 1) rapport complet, tous niveaux de gravité : ne bloque jamais
+    - trivy fs --scanners vuln --format json --output trivy-deps-report.json --exit-code 0 services/
+    # 2) barrière : HIGH et CRITICAL pour lesquels un correctif existe
+    - trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 services/
+  artifacts:
+    when: always
+    paths:
+      - trivy-deps-report.json
