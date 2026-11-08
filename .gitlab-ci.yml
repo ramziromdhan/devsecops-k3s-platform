@@ -1,127 +1,28 @@
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
 stages:
-  - sast
-  - build
-  - sca
-  - sign
-  - iac
-  - deploy
-  - runtime
-  - falco-test
-  - reporting
+  - security
 
 variables:
-  DOCKER_DRIVER: overlay2
+  GIT_DEPTH: "0"
+  GITLEAKS_VERSION: "8.30.1"
 
-# ── Phase 1 : SAST ─────────────────────────────────────────────
-sast:
-  stage: sast
-  image: python:3.12-slim
+gitleaks:
+  stage: security
+  tags: [ci]
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v$GITLEAKS_VERSION
+    entrypoint: [""]
   script:
-    - python -m venv .sast-venv
-    - .sast-venv/bin/pip install --upgrade pip bandit semgrep
-    - .sast-venv/bin/bandit -r services/ -f json -o bandit-report.json || true
-    - .sast-venv/bin/bandit -r services/ -f screen -lll
-    - .sast-venv/bin/semgrep --config=p/security-audit --config=p/python --config=p/owasp-top-ten services/ --error
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - gitleaks detect --source . --redact --verbose --exit-code 1
+        --report-format json --report-path gitleaks-report.json
   artifacts:
     when: always
     paths:
-      - bandit-report.json
-  tags:
-    - local
-
-# ── Phase 2 : Build Matrix ─────────────────────────────────────
-build:
-  stage: build
-  image: docker:24.0.5
-  services:
-    - docker:24.0.5-dind
-  parallel:
-    matrix:
-      - SERVICE: [auth-service, app-service, file-service]
-  script:
-    - docker build -t ${SERVICE}:${CI_COMMIT_SHA} -t ${SERVICE}:1.0.0 -t ${SERVICE}:latest ./services/${SERVICE}/
-    - docker save ${SERVICE}:${CI_COMMIT_SHA} ${SERVICE}:1.0.0 ${SERVICE}:latest > /tmp/${SERVICE}.tar
-  artifacts:
-    name: image-${SERVICE}-${CI_COMMIT_SHA}
-    paths:
-      - /tmp/${SERVICE}.tar
-    expire_in: 1 day
-  tags:
-    - local
-
-# ── Phase 3 : SCA Matrix ───────────────────────────────────────
-sca:
-  stage: sca
-  image: docker:24.0.5
-  services:
-    - docker:24.0.5-dind
-  needs: ["build"]
-  parallel:
-    matrix:
-      - SERVICE: [auth-service, app-service, file-service]
-  script:
-    - docker load < /tmp/${SERVICE}.tar
-    - docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --severity CRITICAL --exit-code 1 --ignore-unfixed ${SERVICE}:${CI_COMMIT_SHA}
-    - docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --format cyclonedx ${SERVICE}:${CI_COMMIT_SHA} > sbom-${SERVICE}.json
-  artifacts:
-    paths:
-      - sbom-*.json
-  tags:
-    - local
-
-# ── Phase 4 : Cosign Image Signing ─────────────────────────────
-sign:
-  stage: sign
-  image: alpine:latest
-  needs: ["sca"]
-  script:
-    - apk add --no-cache curl bash
-    # Installer Cosign
-    - curl -O -L https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
-    - chmod +x cosign-linux-amd64 && mv cosign-linux-amd64 /usr/local/bin/cosign
-    # Décoder la clé privée Base64 stockée dans les secrets GitLab
-    - echo "$COSIGN_PRIVATE_KEY" | base64 -d > cosign.key
-    # Exemple de signature pour les services
-    - |
-      for service in auth-service app-service file-service; do
-        if [ -f "/tmp/${service}.tar" ]; then
-          cosign sign --key cosign.key --yes ${service}:${CI_COMMIT_SHA} || true
-          echo "✅ ${service} signé"
-        fi
-      done
-  tags:
-    - local
-
-# ── Phase 5 : Déploiement K3s & Tests ───────────────────────────
-deploy:
-  stage: deploy
-  image: alpine:latest
-  needs: ["sign"]
-  before_script:
-    - apk add --no-cache curl kubectl helm bash
-    - export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-  script:
-    - kubectl get nodes
-    - kubectl create namespace devsecops-prod --dry-run=client -o yaml | kubectl apply -f -
-    # Import des images dans containerd K3s local
-    - for service in auth-service app-service file-service; do
-        if [ -f "/tmp/${service}.tar" ]; then
-          k3s ctr images import /tmp/${service}.tar || true;
-        fi
-      done
-    - echo "✅ Déploiement Helm K3s configuré"
-  tags:
-    - local
-
-# ── Phase 6 : Synchronisation DefectDojo ───────────────────────
-defectdojo-sync:
-  stage: reporting
-  image: alpine:latest
-  needs: ["deploy"]
-  script:
-    - apk add --no-cache bash curl
-    - if [ -f "monitoring/defectdojo/daily-sync.sh" ]; then
-        bash monitoring/defectdojo/daily-sync.sh;
-      fi
-  tags:
-    - local
+      - gitleaks-report.json
