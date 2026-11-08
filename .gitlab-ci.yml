@@ -14,6 +14,7 @@ variables:
 
 gitleaks:
   stage: security
+  tags: [ci]
   image:
     name: ghcr.io/gitleaks/gitleaks:v$GITLEAKS_VERSION
     entrypoint: [""]
