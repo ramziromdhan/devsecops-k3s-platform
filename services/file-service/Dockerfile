@@ -23,4 +23,6 @@ COPY --from=builder /build/file-service /file-service
 
 EXPOSE 8003
 
+USER 1001:1001
+
 ENTRYPOINT ["/file-service"]
