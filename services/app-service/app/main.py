@@ -3,11 +3,12 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import create_engine, Column, Integer, String, DateTime, Text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
-from jose import JWTError, jwt
 from datetime import datetime
 from pydantic import BaseModel
 import os, socket, time
 from prometheus_fastapi_instrumentator import Instrumentator
+import jwt
+from jwt.exceptions import InvalidTokenError
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 SECRET_KEY   = os.environ["JWT_SECRET_KEY"]
@@ -43,7 +44,7 @@ def get_current_user_email(token: str = Depends(oauth2_scheme)):
         if not email:
             raise HTTPException(status_code=401, detail="Invalid token")
         return email
-    except JWTError:
+    except InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
 class ItemCreate(BaseModel):

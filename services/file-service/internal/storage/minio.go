@@ -10,7 +10,7 @@ import (
 
     "github.com/minio/minio-go/v7"
     "github.com/minio/minio-go/v7/pkg/credentials"
-    "github.com/ramziromdhan/devsecops-microservices/file-service/config"
+    "gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/config"
 )
 
 type MinioClient struct {
