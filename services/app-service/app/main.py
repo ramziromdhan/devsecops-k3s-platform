@@ -39,7 +39,7 @@ def get_db():
 
 def get_current_user_email(token: str = Depends(oauth2_scheme)):
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"require": ["exp", "sub"]})
         email = payload.get("sub")
         if not email:
             raise HTTPException(status_code=401, detail="Invalid token")
