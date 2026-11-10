@@ -65,3 +65,4 @@ tests/security/*-results.txt
 # Project-specific generated files
 # ==================================================
 services/file-service/main
+!ci/seccomp/*.json
