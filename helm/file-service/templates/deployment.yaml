@@ -29,7 +29,14 @@ spec:
       initContainers:
         - name: wait-for-minio
           image: busybox:1.35
-          command: 
+          resources:
+              requests:
+                cpu: 10m
+                memory: 16Mi
+              limits:
+                cpu: 100m
+                memory: 32Mi
+          command:
             - 'sh'
             - '-c'
             - |
@@ -44,6 +51,7 @@ spec:
               done
               echo "❌ MinIO failed to respond after 120 seconds"
               exit 1
+
       containers:
         - name: file-service
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
