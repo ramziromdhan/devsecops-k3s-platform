@@ -66,11 +66,17 @@ trivy-deps:
   image:
     name: ghcr.io/aquasecurity/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
     entrypoint: [""]
+  cache:
+    key: trivy-db-v0.76.1
+    paths:
+      - .trivycache/
+    policy: pull-push
+    when: always
   script:
     # 1) rapport complet, tous niveaux de gravité : ne bloque jamais
-    - trivy fs --scanners vuln --format json --output trivy-deps-report.json --exit-code 0 services/
+    - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --format json --output trivy-deps-report.json --exit-code 0 services/
     # 2) barrière : HIGH et CRITICAL pour lesquels un correctif existe
-    - trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 services/
+    - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 services/
   artifacts:
     when: always
     paths:
