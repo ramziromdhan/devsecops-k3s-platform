@@ -30,5 +30,6 @@ spec:
                 - keys:
                     publicKeys: |-
                       -----BEGIN PUBLIC KEY-----
-                      COLLER_COSIGN_PUB_ICI
+                      MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPl0zmVxKrSbMr6eSs8Qonw+mm4Pc
+                      X7ChGgADnxcyRfhbNIZ8eXWTCwErwq6EoVBOZR74r3CMzZBp3lRyIgQxNw==
                       -----END PUBLIC KEY-----
