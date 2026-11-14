@@ -23,8 +23,7 @@ gitleaks:
     entrypoint: [""]
   script:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
-    - gitleaks detect --source . --redact --verbose --exit-code 1
-        --report-format json --report-path gitleaks-report.json
+    - gitleaks detect --source . --config .gitleaks.toml --redact --verbose --exit-code 1 --report-format json --report-path gitleaks-report.json
   artifacts:
     when: always
     paths:

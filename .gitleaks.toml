@@ -1,0 +1,7 @@
+title = "Gitleaks configuration"
+
+[[allowlists]]
+description = "GitLab Trivy cache key is not a secret"
+paths = ['''\.gitlab-ci\.yml$''']
+regexTarget = "line"
+regexes = ['''^\s*key:\s*trivy-db-v0\.76\.1\s*$''']
