@@ -117,3 +117,22 @@ buildkit-auth:
     paths:
       - auth-service-oci.tar
     expire_in: 7 days
+
+# ============================================================
+# SECURITY - Infrastructure as Code
+# ============================================================
+
+checkov-helm:
+  stage: security
+  tags:
+    - ci
+  image:
+    name: bridgecrew/checkov:3.4.5
+    entrypoint: [""]
+  script:
+    - checkov --version
+    - checkov -d helm/
+        --config-file .checkov.yaml
+        --framework helm
+        --compact
+        --quiet
