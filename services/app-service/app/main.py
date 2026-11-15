@@ -1,14 +1,15 @@
-from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi import FastAPI, Depends, HTTPException, Request, Query
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import create_engine, Column, Integer, String, DateTime, Text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
-from datetime import datetime
+from datetime import datetime, timezone
 from pydantic import BaseModel
-import os, socket, time
+import json, logging, os, socket, sys, time
 from prometheus_fastapi_instrumentator import Instrumentator
 import jwt
 from jwt.exceptions import InvalidTokenError
+from prometheus_client import Counter
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 SECRET_KEY   = os.environ["JWT_SECRET_KEY"]
@@ -37,15 +38,62 @@ def get_db():
     finally:
         db.close()
 
-def get_current_user_email(token: str = Depends(oauth2_scheme)):
+ROLE_USER, ROLE_ADMIN = "user", "admin"
+
+
+def normalize_role(value) -> str:
+    # Échec fermé : seule la chaîne exacte "admin" donne les droits d'administration.
+    return ROLE_ADMIN if isinstance(value, str) and value == ROLE_ADMIN else ROLE_USER
+
+
+_audit = logging.getLogger("audit")
+_audit.setLevel(logging.INFO)
+_audit.propagate = False
+if not _audit.handlers:
+    _handler = logging.StreamHandler(sys.stdout)
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    _audit.addHandler(_handler)
+
+
+def audit(event: str, request: Request | None = None, **fields):
+    record = {"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "service": "app-service", "event": event}
+    if request is not None:
+        record["request_id"] = request.headers.get("x-request-id", "")
+        record["src"] = request.headers.get("x-real-ip", "")
+    record.update(fields)
+    _audit.info(json.dumps(record, default=str))
+
+
+AUTHZ_DENIED = Counter("app_authz_denied_total", "Refus d'autorisation", ["reason"])
+
+
+def _decode(token: str) -> dict:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"require": ["exp", "sub"]})
-        email = payload.get("sub")
-        if not email:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        return email
     except InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+    if not isinstance(payload.get("sub"), str) or not payload["sub"]:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    return payload
+
+
+def get_current_user_email(token: str = Depends(oauth2_scheme)):
+    return _decode(token)["sub"]
+
+
+def get_current_claims(token: str = Depends(oauth2_scheme)) -> dict:
+    payload = _decode(token)
+    # Le rôle du jeton n'est qu'une copie : absent ou inconnu, c'est "user".
+    return {"email": payload["sub"], "role": normalize_role(payload.get("role"))}
+
+
+def require_admin(request: Request, claims: dict = Depends(get_current_claims)) -> dict:
+    if claims["role"] != ROLE_ADMIN:
+        AUTHZ_DENIED.labels(reason="not_admin").inc()
+        audit("authz_denied", request, path=request.url.path if request is not None else "")
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return claims
 
 class ItemCreate(BaseModel):
     title: str
@@ -116,3 +164,17 @@ def delete_item(
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "app-service", "host": socket.gethostname()}
+
+
+@app.get("/admin/items")
+def admin_list_items(
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(Item).order_by(Item.id).offset(offset).limit(limit).all()
+    audit("admin_items_listed", request, count=len(rows))
+    return [{"id": i.id, "title": i.title, "description": i.description,
+             "owner_email": i.owner_email, "created_at": i.created_at} for i in rows]

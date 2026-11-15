@@ -51,6 +51,11 @@ data:
             set $auth http://auth-service.{{ .Release.Namespace }}.svc.cluster.local:8001;
             proxy_pass $auth;
         }
+        location /admin/ {
+            limit_req zone=api burst=10 nodelay;
+            set $app http://app-service.{{ .Release.Namespace }}.svc.cluster.local:8002;
+            proxy_pass $app;
+        }
         location /items {
             limit_req zone=api burst=10 nodelay;
             set $app http://app-service.{{ .Release.Namespace }}.svc.cluster.local:8002;
