@@ -88,6 +88,7 @@ startup-and-jwt:
   script:
     - pip install --no-cache-dir -r services/auth-service/requirements.txt -r services/app-service/requirements.txt
     - python tests/jwt/test_jwt.py
+    - python tests/rbac/test_roles.py
 
 # ============================================================
 # BUILD - BuildKit Rootless
