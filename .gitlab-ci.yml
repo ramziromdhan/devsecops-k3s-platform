@@ -15,6 +15,23 @@ variables:
   GIT_STRATEGY: clone
   GITLEAKS_VERSION: "8.30.1"
 
+# ============================================================
+# TESTS
+# ============================================================
+
+startup-and-jwt:
+  stage: test
+  tags: [ci]
+  image: python:3.12-slim@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf
+  script:
+    - pip install --no-cache-dir -r services/auth-service/requirements.txt -r services/app-service/requirements.txt
+    - python tests/jwt/test_jwt.py
+    - python tests/rbac/test_roles.py
+
+# ============================================================
+# SECURITY - APPLICATION
+# ============================================================
+
 gitleaks:
   stage: security
   tags: [ci]
@@ -35,9 +52,7 @@ semgrep:
   image: semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
   script:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
-    # 1) rapport complet : sans --error, Semgrep sort en 0 même avec des résultats
     - semgrep scan --config p/security-audit --config p/owasp-top-ten --metrics=off --json-output=semgrep-report.json services/
-    # 2) barrière : échoue si un résultat de sévérité ERROR existe
     - semgrep scan --config p/security-audit --config p/owasp-top-ten --metrics=off --severity ERROR --error services/
   artifacts:
     when: always
@@ -50,9 +65,7 @@ bandit:
   image: python:3.12-slim@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf
   script:
     - pip install --no-cache-dir bandit==1.9.4
-    # 1) rapport complet : --exit-zero ne bloque pas
     - bandit -r services -f json -o bandit-report.json --exit-zero
-    # 2) barrière : toute détection fait échouer le job
     - bandit -r services
   artifacts:
     when: always
@@ -72,29 +85,38 @@ trivy-deps:
     policy: pull-push
     when: always
   script:
-    # 1) rapport complet, tous niveaux de gravité : ne bloque jamais
     - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --format json --output trivy-deps-report.json --exit-code 0 services/
-    # 2) barrière : HIGH et CRITICAL pour lesquels un correctif existe
     - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 services/
   artifacts:
     when: always
     paths:
       - trivy-deps-report.json
 
-startup-and-jwt:
-  stage: test
+# ============================================================
+# SECURITY - INFRASTRUCTURE AS CODE
+# ============================================================
+
+checkov-helm:
+  stage: security
   tags: [ci]
-  image: python:3.12-slim@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf
+  image:
+    name: bridgecrew/checkov:3.4.5
+    entrypoint: [""]
   script:
-    - pip install --no-cache-dir -r services/auth-service/requirements.txt -r services/app-service/requirements.txt
-    - python tests/jwt/test_jwt.py
-    - python tests/rbac/test_roles.py
+    - checkov --version
+    - |
+      checkov -d helm/ \
+        --config-file .checkov.yaml \
+        --framework helm \
+        --compact \
+        --quiet
 
 # ============================================================
-# BUILD - BuildKit Rootless
+# BUILD - BUILDKIT ROOTLESS
+# BUILD AND PUSH 3 IMAGES TO GITLAB CONTAINER REGISTRY
 # ============================================================
 
-buildkit-auth:
+buildkit-images:
   stage: build
   tags:
     - build
@@ -107,38 +129,78 @@ buildkit-auth:
     BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
 
   script:
-    - echo "========== BUILDKIT ROOTLESS =========="
-    - id
-    - buildctl-daemonless.sh build
-        --frontend dockerfile.v0
-        --local context=services/auth-service
-        --local dockerfile=services/auth-service
-        --output type=oci,dest=auth-service-oci.tar
-    - echo "========== IMAGE OCI GENEREE =========="
-    - ls -lh auth-service-oci.tar
-    - sha256sum auth-service-oci.tar
+    - |
+      set -eu
+
+      echo "========== VERIFICATION REGISTRY =========="
+
+      if [ -z "${CI_REGISTRY:-}" ] || [ -z "${CI_REGISTRY_IMAGE:-}" ]; then
+        echo "ERREUR : variables GitLab Container Registry absentes."
+        exit 1
+      fi
+
+      echo "Registry : $CI_REGISTRY"
+      echo "Repository : $CI_REGISTRY_IMAGE"
+
+      echo "========== AUTHENTIFICATION REGISTRY =========="
+
+      export DOCKER_CONFIG="$CI_PROJECT_DIR/.docker"
+      mkdir -p "$DOCKER_CONFIG"
+      chmod 700 "$DOCKER_CONFIG"
+
+      AUTH="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')"
+
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' \
+        "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
+
+      chmod 600 "$DOCKER_CONFIG/config.json"
+
+      trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+      echo "Authentification configuree."
+
+      echo "========== BUILD AUTH SERVICE =========="
+
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=services/auth-service \
+        --local dockerfile=services/auth-service \
+        --metadata-file auth-service-metadata.json \
+        --output "type=image,name=${CI_REGISTRY_IMAGE}/auth-service:${CI_COMMIT_SHA},push=true"
+
+      echo "========== BUILD APP SERVICE =========="
+
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=services/app-service \
+        --local dockerfile=services/app-service \
+        --metadata-file app-service-metadata.json \
+        --output "type=image,name=${CI_REGISTRY_IMAGE}/app-service:${CI_COMMIT_SHA},push=true"
+
+      echo "========== BUILD FILE SERVICE =========="
+
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=services/file-service \
+        --local dockerfile=services/file-service \
+        --metadata-file file-service-metadata.json \
+        --output "type=image,name=${CI_REGISTRY_IMAGE}/file-service:${CI_COMMIT_SHA},push=true"
+
+      echo "========== METADONNEES DES IMAGES =========="
+
+      for file in \
+        auth-service-metadata.json \
+        app-service-metadata.json \
+        file-service-metadata.json
+      do
+        echo "----- $file -----"
+        cat "$file"
+      done
 
   artifacts:
-    name: "auth-service-oci-$CI_COMMIT_SHORT_SHA"
+    name: "image-metadata-$CI_COMMIT_SHORT_SHA"
     paths:
-      - auth-service-oci.tar
+      - auth-service-metadata.json
+      - app-service-metadata.json
+      - file-service-metadata.json
     expire_in: 7 days
-
-# ============================================================
-# SECURITY - Infrastructure as Code
-# ============================================================
-
-checkov-helm:
-  stage: security
-  tags:
-    - ci
-  image:
-    name: bridgecrew/checkov:3.4.5
-    entrypoint: [""]
-  script:
-    - checkov --version
-    - checkov -d helm/
-        --config-file .checkov.yaml
-        --framework helm
-        --compact
-        --quiet
