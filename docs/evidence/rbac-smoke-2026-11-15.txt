@@ -1,0 +1,26 @@
+== Migration d'une ancienne table
+OK    colonne role ajoutée, compte existant = user
+OK    contrainte CHECK créée
+OK    connexion d'un compte existant (rôle dans le jeton)
+OK    migration idempotente (redémarrage)
+== Contrôle positif
+OK    inscription avec role=admin acceptée
+OK    role=admin ignoré à l'inscription
+OK    administrateur promu par SQL : accès (la base fait foi)
+OK    nouveau jeton : rôle admin
+== Contrôles négatifs
+OK    sans jeton refusé
+OK    jeton invalide refusé
+OK    utilisateur ordinaire refusé
+OK    jeton admin forgé avec le vrai secret : refusé (rôle lu en base)
+OK    auto-désactivation refusée
+OK    champ inconnu dans le corps refusé
+OK    utilisateur inexistant
+OK    désactivation d'un autre compte
+OK    connexion du compte désactivé refusée
+OK    ancien jeton du compte désactivé refusé
+OK    rôle invalide refusé par la base
+== Course entre deux administrateurs
+OK    exactement une désactivation réussit
+OK    un seul des deux administrateurs reste actif
+RÉSULTAT : tous les contrôles passent
