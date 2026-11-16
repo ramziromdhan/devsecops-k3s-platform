@@ -1,9 +1,10 @@
 replicaCount: 1
 
 image:
-  repository: app-service
-  tag: "1.0.0"
-  pullPolicy: Never
+  repository: registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/app-service
+  tag: "1.2.0"
+  digest: ""
+  pullPolicy: Always
 
 service:
   port: 8002

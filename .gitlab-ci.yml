@@ -10,6 +10,7 @@ stages:
   - security
   - build
   - sign
+  - deploy
 
 variables:
   GIT_DEPTH: "0"
@@ -249,7 +250,7 @@ sign-images:
       [ "$(tr -d ' \r\n' < cosign.pub)" = "$(tr -d ' \r\n' < "$WORK/ci.pub")" ] \
         || { echo "ERREUR : la clé ne correspond pas à cosign.pub"; exit 1; }
       echo "clé lue, correspond à cosign.pub"
-
+      : > verified-images.env
       for service in auth-service app-service file-service; do
         DIGEST="$(jq -r '."containerimage.digest" // empty' "${service}-metadata.json")"
         printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$' || { echo "ERREUR : digest invalide pour $service"; exit 1; }
@@ -257,4 +258,23 @@ sign-images:
         cosign sign --key "$KEY" --yes --tlog-upload=false --use-signing-config=false --new-bundle-format=false "$IMAGE"
         cosign verify --key cosign.pub --insecure-ignore-tlog "$IMAGE" >/dev/null
         echo "SUCCÈS : $service signé et vérifié"
+        case "$service" in
+          auth-service)
+            printf 'AUTH_SERVICE_DIGEST=%s\n' "$DIGEST" >> verified-images.env
+            ;;
+          app-service)
+            printf 'APP_SERVICE_DIGEST=%s\n' "$DIGEST" >> verified-images.env
+            ;;
+          file-service)
+            printf 'FILE_SERVICE_DIGEST=%s\n' "$DIGEST" >> verified-images.env
+            ;;
+        esac
       done
+
+
+  artifacts:
+    reports:
+      dotenv: verified-images.env
+    paths:
+      - verified-images.env
+    expire_in: 7 days

@@ -22,7 +22,7 @@ spec:
     spec:
       serviceAccountName: app-service-sa
       imagePullSecrets:
-        - name: gitlab-registry
+        - name: gitlab-registry-auth
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: app-service
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: "{{ if .Values.image.digest }}{{ .Values.image.repository }}@{{ .Values.image.digest }}{{ else }}{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.service.port }}

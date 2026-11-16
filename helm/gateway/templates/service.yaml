@@ -3,11 +3,11 @@ kind: Service
 metadata:
   name: gateway
 spec:
+  type: NodePort
   selector:
     app: gateway
   externalTrafficPolicy: Local
   ports:
     - port: 80
-      targetPort: 80
+      targetPort: 8080
       nodePort: 30080
-  type: NodePort
