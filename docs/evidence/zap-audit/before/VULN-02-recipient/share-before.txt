@@ -1,0 +1,80 @@
+     1	package handler
+     2	
+     3	import (
+     4		"crypto/rand"
+     5		"encoding/hex"
+     6		"net/http"
+     7		"time"
+     8	
+     9		"github.com/gin-gonic/gin"
+    10	)
+    11	
+    12	type ShareRequest struct {
+    13		FileID         string `json:"file_id" binding:"required"`
+    14		RecipientEmail string `json:"recipient_email" binding:"required,email"`
+    15		ExpiresInHours int    `json:"expires_in_hours"`
+    16		MaxDownloads   int    `json:"max_downloads"`
+    17	}
+    18	
+    19	func (h *Handler) CreateShareLink(c *gin.Context) {
+    20		ownerEmail := c.GetString("email")
+    21	
+    22		var req ShareRequest
+    23		if err := c.ShouldBindJSON(&req); err != nil {
+    24			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+    25			return
+    26		}
+    27	
+    28		// Valeurs par défaut
+    29		if req.ExpiresInHours == 0 {
+    30			req.ExpiresInHours = 24
+    31		}
+    32		if req.MaxDownloads == 0 {
+    33			req.MaxDownloads = 5
+    34		}
+    35	
+    36		// Vérifier que le fichier appartient à l'utilisateur
+    37		var storageKey string
+    38		err := h.db.QueryRowContext(c.Request.Context(), `
+    39	        SELECT storage_key FROM files
+    40	        WHERE id=$1 AND owner_email=$2 AND status='ready'`,
+    41			req.FileID, ownerEmail,
+    42		).Scan(&storageKey)
+    43		if err != nil {
+    44			c.JSON(http.StatusNotFound, gin.H{"error": "File not found or not ready"})
+    45			return
+    46		}
+    47	
+    48		// Générer un token cryptographiquement sûr
+    49		tokenBytes := make([]byte, 32)
+    50		if _, err := rand.Read(tokenBytes); err != nil {
+    51			c.JSON(http.StatusInternalServerError, gin.H{"error": "Token generation failed"})
+    52			return
+    53		}
+    54		token := hex.EncodeToString(tokenBytes)
+    55	
+    56		expiresAt := time.Now().Add(time.Duration(req.ExpiresInHours) * time.Hour)
+    57	
+    58		// Insérer en base
+    59		var shareID string
+    60		err = h.db.QueryRowContext(c.Request.Context(), `
+    61	        INSERT INTO share_links
+    62	            (file_id, created_by, token, recipient_email, max_downloads, expires_at)
+    63	        VALUES ($1, $2, $3, $4, $5, $6)
+    64	        RETURNING id`,
+    65			req.FileID, ownerEmail, token,
+    66			req.RecipientEmail, req.MaxDownloads, expiresAt,
+    67		).Scan(&shareID)
+    68		if err != nil {
+    69			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+    70			return
+    71		}
+    72	
+    73		c.JSON(http.StatusCreated, gin.H{
+    74			"share_id":        shareID,
+    75			"token":           token,
+    76			"recipient_email": req.RecipientEmail,
+    77			"expires_at":      expiresAt,
+    78			"max_downloads":   req.MaxDownloads,
+    79		})
+    80	}

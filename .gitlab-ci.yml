@@ -9,6 +9,7 @@ stages:
   - test
   - security
   - build
+  - sign
 
 variables:
   GIT_DEPTH: "0"
@@ -27,6 +28,7 @@ startup-and-jwt:
     - pip install --no-cache-dir -r services/auth-service/requirements.txt -r services/app-service/requirements.txt
     - python tests/jwt/test_jwt.py
     - python tests/rbac/test_roles.py
+    - python tests/rbac/test_ownership.py
 
 # ============================================================
 # SECURITY - APPLICATION
@@ -120,14 +122,11 @@ buildkit-images:
   stage: build
   tags:
     - build
-
   image:
     name: moby/buildkit:v0.34.1-rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89
     entrypoint: [""]
-
   variables:
     BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
-
   script:
     - |
       set -eu
@@ -204,3 +203,58 @@ buildkit-images:
       - app-service-metadata.json
       - file-service-metadata.json
     expire_in: 7 days
+
+# ==========================================
+# SIGNATURE ET VERIFICATION COSIGN
+# ==========================================
+
+sign-images:
+  stage: sign
+  tags:
+    - build
+  image:
+    name: alpine:edge
+    entrypoint: [""]
+  needs:
+    - job: buildkit-images
+      artifacts: true
+  script:
+    - |
+      set -eu
+      umask 077
+      apk add --no-cache cosign jq
+      cosign version
+
+      : "${COSIGN_PRIVATE_KEY:?variable absente}"
+      : "${COSIGN_PASSWORD:?variable absente}"
+      : "${CI_REGISTRY:?}" "${CI_REGISTRY_IMAGE:?}" "${CI_REGISTRY_USER:?}" "${CI_REGISTRY_PASSWORD:?}"
+
+      WORK="$(mktemp -d)"
+      trap 'rm -rf "$WORK"' EXIT
+      export DOCKER_CONFIG="$WORK/docker"
+      mkdir -p "$DOCKER_CONFIG"
+      AUTH="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')"
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
+
+      # Clé : PEM direct, ou PEM encodé en base64 (cas actuel). Aucun contenu n'est affiché.
+      KEY="$WORK/cosign.key"
+      if [ "$(head -c 10 "$COSIGN_PRIVATE_KEY")" = "-----BEGIN" ]; then
+        cp "$COSIGN_PRIVATE_KEY" "$KEY"; echo "format de la clé : PEM"
+      else
+        base64 -d "$COSIGN_PRIVATE_KEY" > "$KEY" 2>/dev/null || { echo "ERREUR : clé ni PEM ni base64"; exit 1; }
+        [ "$(head -c 10 "$KEY")" = "-----BEGIN" ] || { echo "ERREUR : le décodage ne donne pas un PEM"; exit 1; }
+        echo "format de la clé : base64 décodé"
+      fi
+      cosign public-key --key "$KEY" > "$WORK/ci.pub"
+      [ "$(tr -d ' \r\n' < cosign.pub)" = "$(tr -d ' \r\n' < "$WORK/ci.pub")" ] \
+        || { echo "ERREUR : la clé ne correspond pas à cosign.pub"; exit 1; }
+      echo "clé lue, correspond à cosign.pub"
+
+      for service in auth-service app-service file-service; do
+        DIGEST="$(jq -r '."containerimage.digest" // empty' "${service}-metadata.json")"
+        printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$' || { echo "ERREUR : digest invalide pour $service"; exit 1; }
+        IMAGE="${CI_REGISTRY_IMAGE}/${service}@${DIGEST}"
+        cosign sign --key "$KEY" --yes --tlog-upload=false --use-signing-config=false --new-bundle-format=false "$IMAGE"
+        cosign verify --key cosign.pub --insecure-ignore-tlog "$IMAGE" >/dev/null
+        echo "SUCCÈS : $service signé et vérifié"
+      done

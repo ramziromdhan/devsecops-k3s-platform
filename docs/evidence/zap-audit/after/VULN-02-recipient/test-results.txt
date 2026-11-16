@@ -1,0 +1,24 @@
+=== RUN   TestIsAuthorizedRecipient
+=== RUN   TestIsAuthorizedRecipient/destinataire_autorise
+=== RUN   TestIsAuthorizedRecipient/autre_utilisateur_refuse
+=== RUN   TestIsAuthorizedRecipient/comparaison_insensible_a_la_casse
+=== RUN   TestIsAuthorizedRecipient/destinataire_NULL_refuse
+=== RUN   TestIsAuthorizedRecipient/destinataire_vide_refuse
+=== RUN   TestIsAuthorizedRecipient/utilisateur_sans_email_refuse
+=== RUN   TestIsAuthorizedRecipient/espaces_autour_des_emails_ignores
+--- PASS: TestIsAuthorizedRecipient (0.00s)
+    --- PASS: TestIsAuthorizedRecipient/destinataire_autorise (0.00s)
+    --- PASS: TestIsAuthorizedRecipient/autre_utilisateur_refuse (0.00s)
+    --- PASS: TestIsAuthorizedRecipient/comparaison_insensible_a_la_casse (0.00s)
+    --- PASS: TestIsAuthorizedRecipient/destinataire_NULL_refuse (0.00s)
+    --- PASS: TestIsAuthorizedRecipient/destinataire_vide_refuse (0.00s)
+    --- PASS: TestIsAuthorizedRecipient/utilisateur_sans_email_refuse (0.00s)
+    --- PASS: TestIsAuthorizedRecipient/espaces_autour_des_emails_ignores (0.00s)
+PASS
+ok  	gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/handler	(cached)
+?   	gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/cmd	[no test files]
+?   	gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/config	[no test files]
+ok  	gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/handler	(cached)
+?   	gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/integrity	[no test files]
+ok  	gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/middleware	(cached)
+?   	gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/storage	[no test files]

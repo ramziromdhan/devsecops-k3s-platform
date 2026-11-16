@@ -1,0 +1,8 @@
+NAME                            READY   STATUS    RESTARTS       AGE   IP           NODE    NOMINATED NODE   READINESS GATES
+app-db-694f6bd89f-k8sk2         1/1     Running   25 (31h ago)   99d   10.42.0.13   ramzi   <none>           <none>
+app-service-5b4b95c5c8-k727n    1/1     Running   0              10m   10.42.0.68   ramzi   <none>           <none>
+auth-db-574f554df8-pqrfh        1/1     Running   25 (31h ago)   99d   10.42.0.19   ramzi   <none>           <none>
+auth-service-778b694db7-2gj2f   1/1     Running   0              10m   10.42.0.67   ramzi   <none>           <none>
+file-service-55cbb5ffb7-b22nt   1/1     Running   0              10m   10.42.0.69   ramzi   <none>           <none>
+gateway-7c9d6cfc4d-tfw55        1/1     Running   47 (31h ago)   96d   10.42.0.3    ramzi   <none>           <none>
+minio-55cfbf587f-hskbf          1/1     Running   12 (31h ago)   84d   10.42.0.24   ramzi   <none>           <none>

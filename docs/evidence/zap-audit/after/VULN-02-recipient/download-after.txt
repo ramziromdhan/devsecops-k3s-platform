@@ -1,0 +1,140 @@
+     1	package handler
+     2	
+     3	import (
+     4		"database/sql"
+     5		"net/http"
+     6		"strings"
+     7		"time"
+     8	
+     9		"github.com/gin-gonic/gin"
+    10	)
+    11	
+    12	// isAuthorizedRecipient vérifie que l'utilisateur authentifié
+    13	// correspond au destinataire enregistré du partage.
+    14	func isAuthorizedRecipient(recipientEmail sql.NullString, authenticatedEmail string) bool {
+    15		if !recipientEmail.Valid {
+    16			return false
+    17		}
+    18	
+    19		recipient := strings.TrimSpace(recipientEmail.String)
+    20		authenticated := strings.TrimSpace(authenticatedEmail)
+    21	
+    22		if recipient == "" || authenticated == "" {
+    23			return false
+    24		}
+    25	
+    26		return strings.EqualFold(recipient, authenticated)
+    27	}
+    28	
+    29	func (h *Handler) DownloadFile(c *gin.Context) {
+    30		token := c.Param("token")
+    31	
+    32		// Récupérer l'identité de l'utilisateur authentifié par JWT.
+    33		authenticatedEmail := strings.TrimSpace(c.GetString("email"))
+    34	
+    35		// Valider le lien de partage et récupérer son destinataire.
+    36		var fileID, storageKey, sha256Hash string
+    37		var recipientEmail sql.NullString
+    38		var downloadCount, maxDownloads int
+    39	
+    40		err := h.db.QueryRowContext(c.Request.Context(), `
+    41		SELECT f.id, f.storage_key, f.sha256_hash,
+    42		       sl.recipient_email,
+    43		       sl.download_count, sl.max_downloads
+    44		FROM share_links sl
+    45		JOIN files f ON f.id = sl.file_id
+    46		WHERE sl.token = $1
+    47		  AND sl.expires_at > NOW()
+    48		  AND sl.is_revoked = false
+    49		  AND f.status = 'ready'`,
+    50			token,
+    51		).Scan(
+    52			&fileID,
+    53			&storageKey,
+    54			&sha256Hash,
+    55			&recipientEmail,
+    56			&downloadCount,
+    57			&maxDownloads,
+    58		)
+    59	
+    60		if err != nil {
+    61			c.JSON(http.StatusNotFound, gin.H{
+    62				"error": "Invalid or expired link",
+    63			})
+    64			return
+    65		}
+    66	
+    67		// Refuser tout partage sans destinataire valide.
+    68		if !isAuthorizedRecipient(recipientEmail, authenticatedEmail) {
+    69			c.JSON(http.StatusForbidden, gin.H{
+    70				"error": "Access denied: recipient not authorized",
+    71			})
+    72			return
+    73		}
+    74	
+    75		if downloadCount >= maxDownloads {
+    76			c.JSON(http.StatusForbidden, gin.H{
+    77				"error": "Download limit reached",
+    78			})
+    79			return
+    80		}
+    81	
+    82		// Générer l'URL pré-signée uniquement après autorisation.
+    83		downloadURL, err := h.minio.PresignedGetURL(
+    84			c.Request.Context(), storageKey, 5*time.Minute,
+    85		)
+    86		if err != nil {
+    87			c.JSON(http.StatusInternalServerError, gin.H{
+    88				"error": "Failed to generate download URL",
+    89			})
+    90			return
+    91		}
+    92	
+    93		// Incrémenter le compteur et logger.
+    94		h.db.ExecContext(c.Request.Context(), `
+    95		UPDATE share_links
+    96		SET download_count = download_count + 1
+    97		WHERE token = $1`, token)
+    98	
+    99		h.db.ExecContext(c.Request.Context(), `
+   100		INSERT INTO download_logs
+   101		    (share_link_id, ip_address, user_agent, integrity_verified)
+   102		SELECT id, $2, $3, false FROM share_links WHERE token = $1`,
+   103			token,
+   104			c.ClientIP(),
+   105			c.GetHeader("User-Agent"),
+   106		)
+   107	
+   108		c.JSON(http.StatusOK, gin.H{
+   109			"download_url": downloadURL,
+   110			"sha256_hash":  sha256Hash,
+   111			"expires_in":   "300s",
+   112			"message":      "Verify SHA256 after download and call PATCH /download/:token/verify",
+   113		})
+   114	}
+   115	
+   116	func (h *Handler) VerifyIntegrity(c *gin.Context) {
+   117		token := c.Param("token")
+   118	
+   119		var body struct {
+   120			IntegrityVerified bool `json:"integrity_verified"`
+   121		}
+   122		c.ShouldBindJSON(&body)
+   123	
+   124		h.db.ExecContext(c.Request.Context(), `
+   125		UPDATE download_logs dl
+   126		SET integrity_verified = $2
+   127		FROM share_links sl
+   128		WHERE sl.token = $1
+   129		  AND dl.share_link_id = sl.id
+   130		  AND dl.integrity_verified = false
+   131		ORDER BY dl.downloaded_at DESC
+   132		LIMIT 1`,
+   133			token, body.IntegrityVerified,
+   134		)
+   135	
+   136		c.JSON(http.StatusOK, gin.H{
+   137			"verified": body.IntegrityVerified,
+   138			"message":  "Integrity verification recorded",
+   139		})
+   140	}

@@ -1,0 +1,14 @@
+=== RUN   TestJWTAuth
+=== RUN   TestJWTAuth/JWT_valide_avec_expiration
+=== RUN   TestJWTAuth/JWT_sans_expiration
+=== RUN   TestJWTAuth/JWT_expiré
+=== RUN   TestJWTAuth/JWT_avec_signature_altérée
+=== RUN   TestJWTAuth/Absence_de_token
+--- PASS: TestJWTAuth (0.00s)
+    --- PASS: TestJWTAuth/JWT_valide_avec_expiration (0.00s)
+    --- PASS: TestJWTAuth/JWT_sans_expiration (0.00s)
+    --- PASS: TestJWTAuth/JWT_expiré (0.00s)
+    --- PASS: TestJWTAuth/JWT_avec_signature_altérée (0.00s)
+    --- PASS: TestJWTAuth/Absence_de_token (0.00s)
+PASS
+ok  	gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/middleware	(cached)

@@ -1,0 +1,52 @@
+     1	package middleware
+     2	
+     3	import (
+     4		"net/http"
+     5		"strings"
+     6	
+     7		"github.com/gin-gonic/gin"
+     8		"github.com/golang-jwt/jwt/v5"
+     9	)
+    10	
+    11	func JWTAuth(secret string) gin.HandlerFunc {
+    12		return func(c *gin.Context) {
+    13			authHeader := c.GetHeader("Authorization")
+    14			if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+    15				c.AbortWithStatusJSON(http.StatusUnauthorized,
+    16					gin.H{"error": "Authorization header required"})
+    17				return
+    18			}
+    19	
+    20			tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
+    21	
+    22			token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (interface{}, error) {
+    23				if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+    24					return nil, jwt.ErrSignatureInvalid
+    25				}
+    26				return []byte(secret), nil
+    27			})
+    28	
+    29			if err != nil || !token.Valid {
+    30				c.AbortWithStatusJSON(http.StatusUnauthorized,
+    31					gin.H{"error": "Invalid or expired token"})
+    32				return
+    33			}
+    34	
+    35			claims, ok := token.Claims.(jwt.MapClaims)
+    36			if !ok {
+    37				c.AbortWithStatusJSON(http.StatusUnauthorized,
+    38					gin.H{"error": "Invalid token claims"})
+    39				return
+    40			}
+    41	
+    42			email, ok := claims["sub"].(string)
+    43			if !ok || email == "" {
+    44				c.AbortWithStatusJSON(http.StatusUnauthorized,
+    45					gin.H{"error": "Invalid token subject"})
+    46				return
+    47			}
+    48	
+    49			c.Set("email", email)
+    50			c.Next()
+    51		}
+    52	}

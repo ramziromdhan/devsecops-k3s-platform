@@ -1,0 +1,950 @@
+apiVersion: v1
+items:
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "3"
+      meta.helm.sh/release-name: app-db
+      meta.helm.sh/release-namespace: devsecops-prod
+    creationTimestamp: "2026-08-04T21:17:44Z"
+    generation: 3
+    labels:
+      app: app-db
+      app.kubernetes.io/managed-by: Helm
+    name: app-db
+    namespace: devsecops-prod
+    resourceVersion: "841048"
+    uid: b76a61a9-cbdc-45ba-986c-f6841b77d028
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 1
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: app-db
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-08-08T19:34:55+01:00"
+        labels:
+          app: app-db
+      spec:
+        automountServiceAccountToken: false
+        containers:
+        - envFrom:
+          - secretRef:
+              name: app-db-secret
+          image: postgres:15-alpine
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            exec:
+              command:
+              - pg_isready
+              - -U
+              - appuser
+              - -d
+              - appdb
+            failureThreshold: 3
+            initialDelaySeconds: 45
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          name: postgres
+          ports:
+          - containerPort: 5432
+            protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+              - pg_isready
+              - -U
+              - appuser
+              - -d
+              - appdb
+            failureThreshold: 6
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 1
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /var/lib/postgresql/data
+            name: data
+            subPath: postgres
+        dnsPolicy: ClusterFirst
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext:
+          fsGroup: 70
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: app-db-pvc
+  status:
+    availableReplicas: 1
+    conditions:
+    - lastTransitionTime: "2026-08-04T23:00:18Z"
+      lastUpdateTime: "2026-08-08T18:35:16Z"
+      message: ReplicaSet "app-db-694f6bd89f" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    - lastTransitionTime: "2026-11-14T16:39:31Z"
+      lastUpdateTime: "2026-11-14T16:39:31Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    observedGeneration: 3
+    readyReplicas: 1
+    replicas: 1
+    terminatingReplicas: 0
+    updatedReplicas: 1
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "14"
+      kyverno.io/verify-images: '{"registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/app-service@sha256:543eeb903bcd36b1704b5b8e8d36f798d44f6b0697b6f7a42f8202ece53ae082":"pass"}'
+      kyverno.io/verify-images-scoped: '{"version":1,"policies":{"/verify-image-signature":{"autogen-check-image-signature":{"registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/app-service@sha256:543eeb903bcd36b1704b5b8e8d36f798d44f6b0697b6f7a42f8202ece53ae082":"pass"}}}}'
+      meta.helm.sh/release-name: app-service
+      meta.helm.sh/release-namespace: devsecops-prod
+    creationTimestamp: "2026-08-05T00:29:55Z"
+    generation: 14
+    labels:
+      app: app-service
+      app.kubernetes.io/managed-by: Helm
+      app.kubernetes.io/name: app-service
+    name: app-service
+    namespace: devsecops-prod
+    resourceVersion: "969924"
+    uid: f0cba4f4-4178-4036-8c60-90d8e81c95b3
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 1
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: app-service
+    strategy:
+      rollingUpdate:
+        maxSurge: 1
+        maxUnavailable: 1
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-11-13T21:57:57+01:00"
+        labels:
+          app: app-service
+      spec:
+        automountServiceAccountToken: false
+        containers:
+        - env:
+          - name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                key: DATABASE_URL
+                name: app-db-secret
+          - name: JWT_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                key: JWT_SECRET_KEY
+                name: jwt-secret
+          image: registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/app-service@sha256:543eeb903bcd36b1704b5b8e8d36f798d44f6b0697b6f7a42f8202ece53ae082
+          imagePullPolicy: Always
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: 8002
+              scheme: HTTP
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            successThreshold: 1
+            timeoutSeconds: 1
+          name: app-service
+          ports:
+          - containerPort: 8002
+            protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: 8002
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1001
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /tmp
+            name: tmp
+        dnsPolicy: ClusterFirst
+        imagePullSecrets:
+        - name: gitlab-registry-auth
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext:
+          fsGroup: 1001
+          runAsGroup: 1001
+          runAsNonRoot: true
+          runAsUser: 1001
+          seccompProfile:
+            type: RuntimeDefault
+        serviceAccount: app-service-sa
+        serviceAccountName: app-service-sa
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - emptyDir: {}
+          name: tmp
+  status:
+    availableReplicas: 1
+    conditions:
+    - lastTransitionTime: "2026-08-05T00:29:55Z"
+      lastUpdateTime: "2026-08-05T00:29:55Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    - lastTransitionTime: "2026-11-16T00:00:02Z"
+      lastUpdateTime: "2026-11-16T00:03:07Z"
+      message: ReplicaSet "app-service-5b4b95c5c8" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    observedGeneration: 14
+    readyReplicas: 1
+    replicas: 1
+    terminatingReplicas: 0
+    updatedReplicas: 1
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "3"
+      meta.helm.sh/release-name: auth-db
+      meta.helm.sh/release-namespace: devsecops-prod
+    creationTimestamp: "2026-08-04T21:11:25Z"
+    generation: 3
+    labels:
+      app: auth-db
+      app.kubernetes.io/managed-by: Helm
+    name: auth-db
+    namespace: devsecops-prod
+    resourceVersion: "841062"
+    uid: 6dc8c4a7-1135-4f7e-a0d3-9ace7e6992df
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 1
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: auth-db
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-08-08T19:34:55+01:00"
+        labels:
+          app: auth-db
+      spec:
+        automountServiceAccountToken: false
+        containers:
+        - envFrom:
+          - secretRef:
+              name: auth-db-secret
+          image: postgres:15-alpine
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            exec:
+              command:
+              - pg_isready
+              - -U
+              - authuser
+              - -d
+              - authdb
+            failureThreshold: 3
+            initialDelaySeconds: 45
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          name: postgres
+          ports:
+          - containerPort: 5432
+            protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+              - pg_isready
+              - -U
+              - authuser
+              - -d
+              - authdb
+            failureThreshold: 6
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 1
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /var/lib/postgresql/data
+            name: data
+            subPath: postgres
+        dnsPolicy: ClusterFirst
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext:
+          fsGroup: 70
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: auth-db-pvc
+  status:
+    availableReplicas: 1
+    conditions:
+    - lastTransitionTime: "2026-08-04T23:00:17Z"
+      lastUpdateTime: "2026-08-08T18:35:17Z"
+      message: ReplicaSet "auth-db-574f554df8" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    - lastTransitionTime: "2026-11-14T16:39:32Z"
+      lastUpdateTime: "2026-11-14T16:39:32Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    observedGeneration: 3
+    readyReplicas: 1
+    replicas: 1
+    terminatingReplicas: 0
+    updatedReplicas: 1
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "13"
+      kyverno.io/verify-images: '{"registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/auth-service@sha256:e597669a1190d480759990cd084cfb431968380dd951d98d561699ea9da7e659":"pass"}'
+      kyverno.io/verify-images-scoped: '{"version":1,"policies":{"/verify-image-signature":{"autogen-check-image-signature":{"registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/auth-service@sha256:e597669a1190d480759990cd084cfb431968380dd951d98d561699ea9da7e659":"pass"}}}}'
+      meta.helm.sh/release-name: auth-service
+      meta.helm.sh/release-namespace: devsecops-prod
+    creationTimestamp: "2026-08-04T21:23:28Z"
+    generation: 13
+    labels:
+      app: auth-service
+      app.kubernetes.io/managed-by: Helm
+      app.kubernetes.io/name: auth-service
+    name: auth-service
+    namespace: devsecops-prod
+    resourceVersion: "969958"
+    uid: 0789ff52-5708-465a-9956-c512a7df874c
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 1
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: auth-service
+    strategy:
+      rollingUpdate:
+        maxSurge: 1
+        maxUnavailable: 1
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-11-13T21:39:17+01:00"
+        labels:
+          app: auth-service
+      spec:
+        automountServiceAccountToken: false
+        containers:
+        - env:
+          - name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                key: DATABASE_URL
+                name: auth-db-secret
+          - name: JWT_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                key: JWT_SECRET_KEY
+                name: jwt-secret
+          image: registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/auth-service@sha256:e597669a1190d480759990cd084cfb431968380dd951d98d561699ea9da7e659
+          imagePullPolicy: Always
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            successThreshold: 1
+            timeoutSeconds: 5
+          name: auth-service
+          ports:
+          - containerPort: 8001
+            name: http
+            protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1001
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /tmp
+            name: tmp
+        dnsPolicy: ClusterFirst
+        imagePullSecrets:
+        - name: gitlab-registry-auth
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext:
+          fsGroup: 1001
+          runAsGroup: 1001
+          runAsNonRoot: true
+          runAsUser: 1001
+          seccompProfile:
+            type: RuntimeDefault
+        serviceAccount: auth-service-sa
+        serviceAccountName: auth-service-sa
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - emptyDir: {}
+          name: tmp
+  status:
+    availableReplicas: 1
+    conditions:
+    - lastTransitionTime: "2026-08-04T21:23:28Z"
+      lastUpdateTime: "2026-08-04T21:23:28Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    - lastTransitionTime: "2026-11-16T00:00:02Z"
+      lastUpdateTime: "2026-11-16T00:03:11Z"
+      message: ReplicaSet "auth-service-778b694db7" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    observedGeneration: 13
+    readyReplicas: 1
+    replicas: 1
+    terminatingReplicas: 0
+    updatedReplicas: 1
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "14"
+      kyverno.io/verify-images: '{"registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/file-service@sha256:74f4000fc9f9bd2a2b60c7128da4a050aabc1d98f774c2a4a361bd2ffb28f3d4":"pass"}'
+      kyverno.io/verify-images-scoped: '{"version":1,"policies":{"/verify-image-signature":{"autogen-check-image-signature":{"registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/file-service@sha256:74f4000fc9f9bd2a2b60c7128da4a050aabc1d98f774c2a4a361bd2ffb28f3d4":"pass"}}}}'
+      meta.helm.sh/release-name: file-service
+      meta.helm.sh/release-namespace: devsecops-prod
+    creationTimestamp: "2026-08-23T00:49:19Z"
+    generation: 14
+    labels:
+      app: file-service
+      app.kubernetes.io/managed-by: Helm
+    name: file-service
+    namespace: devsecops-prod
+    resourceVersion: "969698"
+    uid: 3588e87c-f2e5-4f40-9e53-7de818343042
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 1
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: file-service
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-11-14T01:21:17+01:00"
+        labels:
+          app: file-service
+      spec:
+        automountServiceAccountToken: false
+        containers:
+        - env:
+          - name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                key: DATABASE_URL
+                name: app-db-secret
+          - name: JWT_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                key: JWT_SECRET_KEY
+                name: jwt-secret
+          - name: MINIO_ENDPOINT
+            valueFrom:
+              secretKeyRef:
+                key: MINIO_ENDPOINT
+                name: file-service-secret
+          - name: MINIO_PUBLIC_ENDPOINT
+            valueFrom:
+              secretKeyRef:
+                key: MINIO_PUBLIC_ENDPOINT
+                name: file-service-secret
+          - name: MINIO_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                key: MINIO_ACCESS_KEY
+                name: file-service-secret
+          - name: MINIO_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                key: MINIO_SECRET_KEY
+                name: file-service-secret
+          - name: MINIO_BUCKET
+            valueFrom:
+              secretKeyRef:
+                key: MINIO_BUCKET
+                name: file-service-secret
+          image: registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/file-service@sha256:74f4000fc9f9bd2a2b60c7128da4a050aabc1d98f774c2a4a361bd2ffb28f3d4
+          imagePullPolicy: Always
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: 8003
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            successThreshold: 1
+            timeoutSeconds: 5
+          name: file-service
+          ports:
+          - containerPort: 8003
+            protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: 8003
+              scheme: HTTP
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: false
+            runAsNonRoot: true
+            runAsUser: 1001
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /tmp/uploads
+            name: uploads
+          - mountPath: /tmp
+            name: tmp
+        dnsPolicy: ClusterFirst
+        imagePullSecrets:
+        - name: gitlab-registry-auth
+        initContainers:
+        - command:
+          - sh
+          - -c
+          - |
+            echo "Waiting for MinIO to be ready..."
+            for i in $(seq 1 60); do
+              if nc -zv minio 9000 2>/dev/null; then
+                echo "✅ MinIO is ready!"
+                exit 0
+              fi
+              echo "[$i/60] MinIO not ready yet, retrying..."
+              sleep 2
+            done
+            echo "❌ MinIO failed to respond after 120 seconds"
+            exit 1
+          image: busybox:1.35
+          imagePullPolicy: IfNotPresent
+          name: wait-for-minio
+          resources:
+            limits:
+              cpu: 100m
+              memory: 32Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext:
+          fsGroup: 1001
+          runAsGroup: 1001
+          runAsNonRoot: true
+          runAsUser: 1001
+          seccompProfile:
+            type: RuntimeDefault
+        serviceAccount: file-service-sa
+        serviceAccountName: file-service-sa
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - emptyDir: {}
+          name: uploads
+        - emptyDir: {}
+          name: tmp
+  status:
+    availableReplicas: 1
+    conditions:
+    - lastTransitionTime: "2026-11-14T16:39:46Z"
+      lastUpdateTime: "2026-11-14T16:39:46Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    - lastTransitionTime: "2026-11-16T00:00:03Z"
+      lastUpdateTime: "2026-11-16T00:01:56Z"
+      message: ReplicaSet "file-service-55cbb5ffb7" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    observedGeneration: 14
+    readyReplicas: 1
+    replicas: 1
+    terminatingReplicas: 0
+    updatedReplicas: 1
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "7"
+      meta.helm.sh/release-name: gateway
+      meta.helm.sh/release-namespace: devsecops-prod
+    creationTimestamp: "2026-08-05T00:30:08Z"
+    generation: 7
+    labels:
+      app: gateway
+      app.kubernetes.io/managed-by: Helm
+    name: gateway
+    namespace: devsecops-prod
+    resourceVersion: "841083"
+    uid: d7333cdb-0abd-42a6-a370-dab335b212bb
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 1
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: gateway
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-08-11T15:45:40+01:00"
+        labels:
+          app: gateway
+      spec:
+        automountServiceAccountToken: false
+        containers:
+        - image: nginx:alpine
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: 80
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          name: gateway
+          ports:
+          - containerPort: 80
+            protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: 80
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 1
+          resources:
+            limits:
+              cpu: 200m
+              memory: 128Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add:
+              - NET_BIND_SERVICE
+              - CHOWN
+              - SETUID
+              - SETGID
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /etc/nginx/conf.d
+            name: nginx-config
+            readOnly: true
+          - mountPath: /var/cache/nginx
+            name: nginx-cache
+          - mountPath: /var/run
+            name: nginx-run
+        dnsPolicy: ClusterFirst
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - configMap:
+            defaultMode: 420
+            name: gateway-config
+          name: nginx-config
+        - emptyDir: {}
+          name: nginx-cache
+        - emptyDir: {}
+          name: nginx-run
+  status:
+    availableReplicas: 1
+    conditions:
+    - lastTransitionTime: "2026-08-05T00:49:58Z"
+      lastUpdateTime: "2026-08-11T14:45:51Z"
+      message: ReplicaSet "gateway-7c9d6cfc4d" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    - lastTransitionTime: "2026-11-14T16:39:36Z"
+      lastUpdateTime: "2026-11-14T16:39:36Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    observedGeneration: 7
+    readyReplicas: 1
+    replicas: 1
+    terminatingReplicas: 0
+    updatedReplicas: 1
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "2"
+      meta.helm.sh/release-name: minio
+      meta.helm.sh/release-namespace: devsecops-prod
+    creationTimestamp: "2026-08-23T15:19:05Z"
+    generation: 2
+    labels:
+      app: minio
+      app.kubernetes.io/managed-by: Helm
+    name: minio
+    namespace: devsecops-prod
+    resourceVersion: "840696"
+    uid: 2983cc0b-f7e8-468d-bfc0-9a30143f31b0
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 1
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: minio
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-08-23T16:24:20+01:00"
+        labels:
+          app: minio
+      spec:
+        automountServiceAccountToken: false
+        containers:
+        - command:
+          - /bin/sh
+          - -ce
+          - minio server /export --address :9000 --console-address :9001
+          env:
+          - name: MINIO_ROOT_USER
+            valueFrom:
+              secretKeyRef:
+                key: rootUser
+                name: minio
+          - name: MINIO_ROOT_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                key: rootPassword
+                name: minio
+          - name: MINIO_PROMETHEUS_AUTH_TYPE
+            value: public
+          image: quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z
+          imagePullPolicy: IfNotPresent
+          name: minio
+          ports:
+          - containerPort: 9000
+            name: http
+            protocol: TCP
+          - containerPort: 9001
+            name: console
+            protocol: TCP
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            runAsNonRoot: true
+            runAsUser: 1000
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /export
+            name: export
+          - mountPath: /tmp
+            name: tmp
+          - mountPath: /.minio
+            name: minio-config
+        dnsPolicy: ClusterFirst
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext:
+          fsGroup: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          runAsUser: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - name: export
+          persistentVolumeClaim:
+            claimName: minio
+        - emptyDir: {}
+          name: tmp
+        - emptyDir: {}
+          name: minio-config
+  status:
+    availableReplicas: 1
+    conditions:
+    - lastTransitionTime: "2026-08-23T15:19:05Z"
+      lastUpdateTime: "2026-08-23T15:24:22Z"
+      message: ReplicaSet "minio-55cfbf587f" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    - lastTransitionTime: "2026-11-14T16:39:14Z"
+      lastUpdateTime: "2026-11-14T16:39:14Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    observedGeneration: 2
+    readyReplicas: 1
+    replicas: 1
+    terminatingReplicas: 0
+    updatedReplicas: 1
+kind: List
+metadata:
+  resourceVersion: ""

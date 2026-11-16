@@ -1,0 +1,91 @@
+     1	package handler
+     2	
+     3	import (
+     4		"database/sql"
+     5		"testing"
+     6	)
+     7	
+     8	func TestIsAuthorizedRecipient(t *testing.T) {
+     9		tests := []struct {
+    10			name               string
+    11			recipientEmail     sql.NullString
+    12			authenticatedEmail string
+    13			want               bool
+    14		}{
+    15			{
+    16				name: "destinataire autorise",
+    17				recipientEmail: sql.NullString{
+    18					String: "destinataire@example.com",
+    19					Valid:  true,
+    20				},
+    21				authenticatedEmail: "destinataire@example.com",
+    22				want:               true,
+    23			},
+    24			{
+    25				name: "autre utilisateur refuse",
+    26				recipientEmail: sql.NullString{
+    27					String: "destinataire@example.com",
+    28					Valid:  true,
+    29				},
+    30				authenticatedEmail: "attaquant@example.com",
+    31				want:               false,
+    32			},
+    33			{
+    34				name: "comparaison insensible a la casse",
+    35				recipientEmail: sql.NullString{
+    36					String: "Destinataire@Example.com",
+    37					Valid:  true,
+    38				},
+    39				authenticatedEmail: "destinataire@example.com",
+    40				want:               true,
+    41			},
+    42			{
+    43				name: "destinataire NULL refuse",
+    44				recipientEmail: sql.NullString{
+    45					Valid: false,
+    46				},
+    47				authenticatedEmail: "destinataire@example.com",
+    48				want:               false,
+    49			},
+    50			{
+    51				name: "destinataire vide refuse",
+    52				recipientEmail: sql.NullString{
+    53					String: "   ",
+    54					Valid:  true,
+    55				},
+    56				authenticatedEmail: "destinataire@example.com",
+    57				want:               false,
+    58			},
+    59			{
+    60				name: "utilisateur sans email refuse",
+    61				recipientEmail: sql.NullString{
+    62					String: "destinataire@example.com",
+    63					Valid:  true,
+    64				},
+    65				authenticatedEmail: "",
+    66				want:               false,
+    67			},
+    68			{
+    69				name: "espaces autour des emails ignores",
+    70				recipientEmail: sql.NullString{
+    71					String: " destinataire@example.com ",
+    72					Valid:  true,
+    73				},
+    74				authenticatedEmail: " destinataire@example.com ",
+    75				want:               true,
+    76			},
+    77		}
+    78	
+    79		for _, tt := range tests {
+    80			t.Run(tt.name, func(t *testing.T) {
+    81				got := isAuthorizedRecipient(
+    82					tt.recipientEmail,
+    83					tt.authenticatedEmail,
+    84				)
+    85	
+    86				if got != tt.want {
+    87					t.Errorf("isAuthorizedRecipient() = %v, want %v", got, tt.want)
+    88				}
+    89			})
+    90		}
+    91	}

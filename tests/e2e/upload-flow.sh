@@ -64,8 +64,18 @@ req GET "/download/$(openssl rand -hex 32)" "$A"; check "jeton de partage inconn
 req GET "/download/$TOK";                         check "téléchargement sans authentification refusé" 401 "$CODE"
 
 echo "== Constats (non bloquants)"
-req GET "/download/$TOK" "$B"; info "destinataire désigné" "$CODE"
-req GET "/download/$TOK" "$C"; info "tiers non désigné (200 = recipient_email non contrôlé)" "$CODE"
+req GET "/download/$TOK" "$B"; check "destinataire autorisé" 200 "$CODE"
+req GET "/download/$TOK" "$C"; check "tiers non autorisé" 403 "$CODE"
+
+echo "== Vérification d'intégrité"
+req PATCH "/download/$TOK/verify" "$C" '{"integrity_verified":true}'
+check "tiers interdit de modifier l'intégrité" 403 "$CODE"
+
+req PATCH "/download/$TOK/verify" "$B" '{"integrity_verified":true}'
+check "destinataire autorisé à déclarer l'intégrité" 200 "$CODE"
+
+req PATCH "/download/$TOK/verify" "$B" '{}'
+check "champ integrity_verified obligatoire" 400 "$CODE"
 
 [ "$fail" = 0 ] && echo "RÉSULTAT : tous les contrôles passent"
 exit "$fail"
