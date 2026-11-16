@@ -270,6 +270,32 @@ sign-images:
 
       echo "========== SIGNATURE ET VERIFICATION =========="
 
+      echo "========== DIAGNOSTIC CLE COSIGN =========="
+
+      if [ ! -f "$COSIGN_PRIVATE_KEY" ]; then
+        echo "ERREUR : COSIGN_PRIVATE_KEY ne pointe pas vers un fichier."
+        echo "Vérifier que le type GitLab est bien File."
+        exit 1
+      fi
+
+      echo "Fichier de clé détecté."
+      echo "Taille CI : $(wc -c < "$COSIGN_PRIVATE_KEY") octets"
+      echo "Première ligne : $(head -n 1 "$COSIGN_PRIVATE_KEY")"
+      echo "Dernière ligne : $(tail -n 1 "$COSIGN_PRIVATE_KEY")"
+
+      echo
+      echo "========== TEST DE LECTURE COSIGN =========="
+
+      cosign public-key \
+        --key "$COSIGN_PRIVATE_KEY" \
+        > /tmp/cosign-ci.pub
+
+      echo "Lecture de la clé réussie."
+
+      diff -u cosign.pub /tmp/cosign-ci.pub
+
+      echo "Clé publique CI identique à cosign.pub."
+
       for service in auth-service app-service file-service; do
 
         echo "----- $service -----"
