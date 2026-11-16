@@ -1,0 +1,93 @@
+     1	package handler
+     2	
+     3	import (
+     4		"net/http"
+     5		"time"
+     6	
+     7		"github.com/gin-gonic/gin"
+     8	)
+     9	
+    10	func (h *Handler) DownloadFile(c *gin.Context) {
+    11		token := c.Param("token")
+    12	
+    13		// Valider le share link
+    14		var fileID, storageKey, sha256Hash string
+    15		var downloadCount, maxDownloads int
+    16		err := h.db.QueryRowContext(c.Request.Context(), `
+    17	        SELECT f.id, f.storage_key, f.sha256_hash,
+    18	               sl.download_count, sl.max_downloads
+    19	        FROM share_links sl
+    20	        JOIN files f ON f.id = sl.file_id
+    21	        WHERE sl.token = $1
+    22	          AND sl.expires_at > NOW()
+    23	          AND sl.is_revoked = false
+    24	          AND f.status = 'ready'`,
+    25			token,
+    26		).Scan(&fileID, &storageKey, &sha256Hash, &downloadCount, &maxDownloads)
+    27	
+    28		if err != nil {
+    29			c.JSON(http.StatusNotFound, gin.H{"error": "Invalid or expired link"})
+    30			return
+    31		}
+    32	
+    33		if downloadCount >= maxDownloads {
+    34			c.JSON(http.StatusForbidden, gin.H{"error": "Download limit reached"})
+    35			return
+    36		}
+    37	
+    38		// Générer l'URL pré-signée de téléchargement (TTL 5 min)
+    39		downloadURL, err := h.minio.PresignedGetURL(
+    40			c.Request.Context(), storageKey, 5*time.Minute)
+    41		if err != nil {
+    42			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate download URL"})
+    43			return
+    44		}
+    45	
+    46		// Incrémenter le compteur et logger
+    47		h.db.ExecContext(c.Request.Context(), `
+    48	        UPDATE share_links
+    49	        SET download_count = download_count + 1
+    50	        WHERE token = $1`, token)
+    51	
+    52		h.db.ExecContext(c.Request.Context(), `
+    53	        INSERT INTO download_logs
+    54	            (share_link_id, ip_address, user_agent, integrity_verified)
+    55	        SELECT id, $2, $3, false FROM share_links WHERE token = $1`,
+    56			token,
+    57			c.ClientIP(),
+    58			c.GetHeader("User-Agent"),
+    59		)
+    60	
+    61		c.JSON(http.StatusOK, gin.H{
+    62			"download_url": downloadURL,
+    63			"sha256_hash":  sha256Hash,
+    64			"expires_in":   "300s",
+    65			"message":      "Verify SHA256 after download and call PATCH /download/:token/verify",
+    66		})
+    67	}
+    68	
+    69	func (h *Handler) VerifyIntegrity(c *gin.Context) {
+    70		token := c.Param("token")
+    71	
+    72		var body struct {
+    73			IntegrityVerified bool `json:"integrity_verified"`
+    74		}
+    75		c.ShouldBindJSON(&body)
+    76	
+    77		h.db.ExecContext(c.Request.Context(), `
+    78	        UPDATE download_logs dl
+    79	        SET integrity_verified = $2
+    80	        FROM share_links sl
+    81	        WHERE sl.token = $1
+    82	          AND dl.share_link_id = sl.id
+    83	          AND dl.integrity_verified = false
+    84	        ORDER BY dl.downloaded_at DESC
+    85	        LIMIT 1`,
+    86			token, body.IntegrityVerified,
+    87		)
+    88	
+    89		c.JSON(http.StatusOK, gin.H{
+    90			"verified": body.IntegrityVerified,
+    91			"message":  "Integrity verification recorded",
+    92		})
+    93	}

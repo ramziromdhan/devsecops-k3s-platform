@@ -1,0 +1,151 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"kyverno.io/v1","kind":"ClusterPolicy","metadata":{"annotations":{"policies.kyverno.io/description":"Vérifie la signature Cosign des images du registre du projet.\n","policies.kyverno.io/title":"Verify Image Signature"},"name":"verify-image-signature"},"spec":{"background":false,"rules":[{"match":{"any":[{"resources":{"kinds":["Pod"],"namespaces":["devsecops-prod","devsecops-staging"]}}]},"name":"check-image-signature","verifyImages":[{"attestors":[{"count":1,"entries":[{"keys":{"publicKeys":"-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPl0zmVxKrSbMr6eSs8Qonw+mm4Pc\nX7ChGgADnxcyRfhbNIZ8eXWTCwErwq6EoVBOZR74r3CMzZBp3lRyIgQxNw==\n-----END PUBLIC KEY-----","rekor":{"ignoreTlog":true}}}]}],"imageReferences":["registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/*"],"imageRegistryCredentials":{"secrets":["gitlab-registry-auth"]},"mutateDigest":false,"required":true,"verifyDigest":true}]}],"validationFailureAction":"Audit","webhookTimeoutSeconds":30}}
+    policies.kyverno.io/description: |
+      Vérifie la signature Cosign des images du registre du projet.
+    policies.kyverno.io/title: Verify Image Signature
+  creationTimestamp: "2026-08-22T19:20:54Z"
+  generation: 6
+  name: verify-image-signature
+  resourceVersion: "970024"
+  uid: e140b276-fb86-4f0e-94f1-df9fee9ee0b9
+spec:
+  admission: true
+  background: false
+  emitWarning: false
+  rules:
+  - match:
+      any:
+      - resources:
+          kinds:
+          - Pod
+          namespaces:
+          - devsecops-prod
+          - devsecops-staging
+    name: check-image-signature
+    skipBackgroundRequests: true
+    verifyImages:
+    - attestors:
+      - count: 1
+        entries:
+        - keys:
+            publicKeys: |-
+              -----BEGIN PUBLIC KEY-----
+              MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPl0zmVxKrSbMr6eSs8Qonw+mm4Pc
+              X7ChGgADnxcyRfhbNIZ8eXWTCwErwq6EoVBOZR74r3CMzZBp3lRyIgQxNw==
+              -----END PUBLIC KEY-----
+            rekor:
+              ignoreTlog: true
+            signatureAlgorithm: sha256
+          signatureAlgorithm: sha256
+      failureAction: Enforce
+      imageReferences:
+      - registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/*
+      imageRegistryCredentials:
+        secrets:
+        - gitlab-registry-auth
+      mutateDigest: false
+      required: true
+      useCache: true
+      verifyDigest: true
+  validationFailureAction: Enforce
+  webhookTimeoutSeconds: 30
+status:
+  autogen:
+    rules:
+    - match:
+        any:
+        - resources:
+            kinds:
+            - apps/v1/DaemonSet
+            - apps/v1/Deployment
+            - batch/v1/Job
+            - apps/v1/ReplicaSet
+            - v1/ReplicationController
+            - apps/v1/StatefulSet
+            namespaces:
+            - devsecops-prod
+            - devsecops-staging
+        resources: {}
+      name: autogen-check-image-signature
+      skipBackgroundRequests: true
+      verifyImages:
+      - attestors:
+        - count: 1
+          entries:
+          - keys:
+              publicKeys: |-
+                -----BEGIN PUBLIC KEY-----
+                MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPl0zmVxKrSbMr6eSs8Qonw+mm4Pc
+                X7ChGgADnxcyRfhbNIZ8eXWTCwErwq6EoVBOZR74r3CMzZBp3lRyIgQxNw==
+                -----END PUBLIC KEY-----
+              rekor:
+                ignoreTlog: true
+                url: ""
+              signatureAlgorithm: sha256
+            signatureAlgorithm: sha256
+        failureAction: Enforce
+        imageReferences:
+        - registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/*
+        imageRegistryCredentials:
+          secrets:
+          - gitlab-registry-auth
+        mutateDigest: false
+        required: true
+        useCache: true
+        validate: {}
+        verifyDigest: true
+    - match:
+        any:
+        - resources:
+            kinds:
+            - batch/v1/CronJob
+            namespaces:
+            - devsecops-prod
+            - devsecops-staging
+        resources: {}
+      name: autogen-cronjob-check-image-signature
+      skipBackgroundRequests: true
+      verifyImages:
+      - attestors:
+        - count: 1
+          entries:
+          - keys:
+              publicKeys: |-
+                -----BEGIN PUBLIC KEY-----
+                MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPl0zmVxKrSbMr6eSs8Qonw+mm4Pc
+                X7ChGgADnxcyRfhbNIZ8eXWTCwErwq6EoVBOZR74r3CMzZBp3lRyIgQxNw==
+                -----END PUBLIC KEY-----
+              rekor:
+                ignoreTlog: true
+                url: ""
+              signatureAlgorithm: sha256
+            signatureAlgorithm: sha256
+        failureAction: Enforce
+        imageReferences:
+        - registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/*
+        imageRegistryCredentials:
+          secrets:
+          - gitlab-registry-auth
+        mutateDigest: false
+        required: true
+        useCache: true
+        validate: {}
+        verifyDigest: true
+  conditions:
+  - lastTransitionTime: "2026-08-22T19:20:54Z"
+    message: Ready
+    reason: Succeeded
+    status: "True"
+    type: Ready
+  rulecount:
+    generate: 0
+    mutate: 0
+    validate: 0
+    verifyimages: 1
+  validatingadmissionpolicy:
+    generated: false
+    message: ""
