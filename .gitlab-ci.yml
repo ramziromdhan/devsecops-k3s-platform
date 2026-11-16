@@ -122,14 +122,11 @@ buildkit-images:
   stage: build
   tags:
     - build
-
   image:
     name: moby/buildkit:v0.34.1-rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89
     entrypoint: [""]
-
   variables:
     BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
-
   script:
     - |
       set -eu
@@ -207,7 +204,6 @@ buildkit-images:
       - file-service-metadata.json
     expire_in: 7 days
 
-
 # ==========================================
 # SIGNATURE ET VERIFICATION COSIGN
 # ==========================================
@@ -216,116 +212,49 @@ sign-images:
   stage: sign
   tags:
     - build
-
   image:
     name: alpine:edge
     entrypoint: [""]
-
   needs:
     - job: buildkit-images
       artifacts: true
-
   script:
     - |
       set -eu
-
-      echo "========== INSTALLATION COSIGN =========="
+      umask 077
       apk add --no-cache cosign jq
-
       cosign version
 
-      echo "========== CONFIGURATION COSIGN =========="
-      cosign signing-config create \
-        --no-default-rekor \
-        --out cosign-signing-config.json
+      : "${COSIGN_PRIVATE_KEY:?variable absente}"
+      : "${COSIGN_PASSWORD:?variable absente}"
+      : "${CI_REGISTRY:?}" "${CI_REGISTRY_IMAGE:?}" "${CI_REGISTRY_USER:?}" "${CI_REGISTRY_PASSWORD:?}"
 
-      test -s cosign-signing-config.json
-      cat cosign-signing-config.json
-
-      echo "========== VERIFICATION DES VARIABLES =========="
-
-      : "${COSIGN_PRIVATE_KEY:?Variable COSIGN_PRIVATE_KEY absente}"
-      : "${COSIGN_PASSWORD:?Variable COSIGN_PASSWORD absente}"
-      : "${CI_REGISTRY:?Registry absent}"
-      : "${CI_REGISTRY_IMAGE:?Repository absent}"
-      : "${CI_REGISTRY_USER:?Utilisateur registry absent}"
-      : "${CI_REGISTRY_PASSWORD:?Mot de passe registry absent}"
-
-      echo "Variables requises disponibles."
-
-      echo "========== AUTHENTIFICATION REGISTRY =========="
-
-      export DOCKER_CONFIG="$CI_PROJECT_DIR/.docker"
+      WORK="$(mktemp -d)"
+      trap 'rm -rf "$WORK"' EXIT
+      export DOCKER_CONFIG="$WORK/docker"
       mkdir -p "$DOCKER_CONFIG"
-      chmod 700 "$DOCKER_CONFIG"
-
       AUTH="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')"
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
 
-      printf '{"auths":{"%s":{"auth":"%s"}}}\n' \
-        "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
-
-      chmod 600 "$DOCKER_CONFIG/config.json"
-
-      trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-
-      echo "========== SIGNATURE ET VERIFICATION =========="
-
-      echo "========== DIAGNOSTIC CLE COSIGN =========="
-
-      if [ ! -f "$COSIGN_PRIVATE_KEY" ]; then
-        echo "ERREUR : COSIGN_PRIVATE_KEY ne pointe pas vers un fichier."
-        echo "Vérifier que le type GitLab est bien File."
-        exit 1
+      # Clé : PEM direct, ou PEM encodé en base64 (cas actuel). Aucun contenu n'est affiché.
+      KEY="$WORK/cosign.key"
+      if [ "$(head -c 10 "$COSIGN_PRIVATE_KEY")" = "-----BEGIN" ]; then
+        cp "$COSIGN_PRIVATE_KEY" "$KEY"; echo "format de la clé : PEM"
+      else
+        base64 -d "$COSIGN_PRIVATE_KEY" > "$KEY" 2>/dev/null || { echo "ERREUR : clé ni PEM ni base64"; exit 1; }
+        [ "$(head -c 10 "$KEY")" = "-----BEGIN" ] || { echo "ERREUR : le décodage ne donne pas un PEM"; exit 1; }
+        echo "format de la clé : base64 décodé"
       fi
-
-      echo "Fichier de clé détecté."
-      echo "Taille CI : $(wc -c < "$COSIGN_PRIVATE_KEY") octets"
-      echo "Première ligne : $(head -n 1 "$COSIGN_PRIVATE_KEY")"
-      echo "Dernière ligne : $(tail -n 1 "$COSIGN_PRIVATE_KEY")"
-
-      echo
-      echo "========== TEST DE LECTURE COSIGN =========="
-
-      cosign public-key \
-        --key "$COSIGN_PRIVATE_KEY" \
-        > /tmp/cosign-ci.pub
-
-      echo "Lecture de la clé réussie."
-
-      diff -u cosign.pub /tmp/cosign-ci.pub
-
-      echo "Clé publique CI identique à cosign.pub."
+      cosign public-key --key "$KEY" > "$WORK/ci.pub"
+      [ "$(tr -d ' \r\n' < cosign.pub)" = "$(tr -d ' \r\n' < "$WORK/ci.pub")" ] \
+        || { echo "ERREUR : la clé ne correspond pas à cosign.pub"; exit 1; }
+      echo "clé lue, correspond à cosign.pub"
 
       for service in auth-service app-service file-service; do
-
-        echo "----- $service -----"
-
-        METADATA="${service}-metadata.json"
-
-        test -f "$METADATA" || {
-          echo "ERREUR : métadonnées absentes : $METADATA"
-          exit 1
-        }
-
-        DIGEST="$(jq -r '."containerimage.digest" // empty' "$METADATA")"
-
-        if ! printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
-          echo "ERREUR : digest invalide pour $service : $DIGEST"
-          exit 1
-        fi
-
+        DIGEST="$(jq -r '."containerimage.digest" // empty' "${service}-metadata.json")"
+        printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$' || { echo "ERREUR : digest invalide pour $service"; exit 1; }
         IMAGE="${CI_REGISTRY_IMAGE}/${service}@${DIGEST}"
-
-        echo "Image : $IMAGE"
-
-        echo "Signature Cosign..."
-        cosign sign --key "$COSIGN_PRIVATE_KEY"  --signing-config cosign-signing-config.json  --yes "$IMAGE"
-
-        echo "Vérification avec cosign.pub..."
-        cosign verify --key cosign.pub --insecure-ignore-tlog  "$IMAGE"
-
-        echo "SUCCES : $service signé et vérifié."
-
+        cosign sign --key "$KEY" --yes --tlog-upload=false --use-signing-config=false --new-bundle-format=false "$IMAGE"
+        cosign verify --key cosign.pub --insecure-ignore-tlog "$IMAGE" >/dev/null
+        echo "SUCCÈS : $service signé et vérifié"
       done
-
-      echo "========== TOUTES LES SIGNATURES SONT VALIDES =========="
