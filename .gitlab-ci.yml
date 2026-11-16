@@ -234,6 +234,14 @@ sign-images:
 
       cosign version
 
+      echo "========== CONFIGURATION COSIGN =========="
+      cosign signing-config create \
+        --no-default-rekor \
+        --out cosign-signing-config.json
+
+      test -s cosign-signing-config.json
+      cat cosign-signing-config.json
+
       echo "========== VERIFICATION DES VARIABLES =========="
 
       : "${COSIGN_PRIVATE_KEY:?Variable COSIGN_PRIVATE_KEY absente}"
@@ -285,10 +293,10 @@ sign-images:
         echo "Image : $IMAGE"
 
         echo "Signature Cosign..."
-        cosign sign --key env://COSIGN_PRIVATE_KEY --tlog-upload=false --yes "$IMAGE"
+        cosign sign --key env://COSIGN_PRIVATE_KEY --signing-config cosign-signing-config.json --yes  "$IMAGE"
 
         echo "Vérification avec cosign.pub..."
-        cosign verify --key cosign.pub --insecure-ignore-tlog "$IMAGE"
+        cosign verify --key cosign.pub --insecure-ignore-tlog  "$IMAGE"
 
         echo "SUCCES : $service signé et vérifié."
 
