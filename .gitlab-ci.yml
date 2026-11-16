@@ -9,6 +9,7 @@ stages:
   - test
   - security
   - build
+  - sign
 
 variables:
   GIT_DEPTH: "0"
@@ -27,6 +28,7 @@ startup-and-jwt:
     - pip install --no-cache-dir -r services/auth-service/requirements.txt -r services/app-service/requirements.txt
     - python tests/jwt/test_jwt.py
     - python tests/rbac/test_roles.py
+    - python tests/rbac/test_ownership.py
 
 # ============================================================
 # SECURITY - APPLICATION
@@ -204,3 +206,92 @@ buildkit-images:
       - app-service-metadata.json
       - file-service-metadata.json
     expire_in: 7 days
+
+
+# ==========================================
+# SIGNATURE ET VERIFICATION COSIGN
+# ==========================================
+
+sign-images:
+  stage: sign
+  tags:
+    - build
+
+  image:
+    name: alpine:edge
+    entrypoint: [""]
+
+  needs:
+    - job: buildkit-images
+      artifacts: true
+
+  script:
+    - |
+      set -eu
+
+      echo "========== INSTALLATION COSIGN =========="
+      apk add --no-cache cosign jq
+
+      cosign version
+
+      echo "========== VERIFICATION DES VARIABLES =========="
+
+      : "${COSIGN_PRIVATE_KEY:?Variable COSIGN_PRIVATE_KEY absente}"
+      : "${COSIGN_PASSWORD:?Variable COSIGN_PASSWORD absente}"
+      : "${CI_REGISTRY:?Registry absent}"
+      : "${CI_REGISTRY_IMAGE:?Repository absent}"
+      : "${CI_REGISTRY_USER:?Utilisateur registry absent}"
+      : "${CI_REGISTRY_PASSWORD:?Mot de passe registry absent}"
+
+      echo "Variables requises disponibles."
+
+      echo "========== AUTHENTIFICATION REGISTRY =========="
+
+      export DOCKER_CONFIG="$CI_PROJECT_DIR/.docker"
+      mkdir -p "$DOCKER_CONFIG"
+      chmod 700 "$DOCKER_CONFIG"
+
+      AUTH="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')"
+
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' \
+        "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
+
+      chmod 600 "$DOCKER_CONFIG/config.json"
+
+      trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+      echo "========== SIGNATURE ET VERIFICATION =========="
+
+      for service in auth-service app-service file-service; do
+
+        echo "----- $service -----"
+
+        METADATA="${service}-metadata.json"
+
+        test -f "$METADATA" || {
+          echo "ERREUR : métadonnées absentes : $METADATA"
+          exit 1
+        }
+
+        DIGEST="$(jq -r '."containerimage.digest" // empty' "$METADATA")"
+
+        if ! printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
+          echo "ERREUR : digest invalide pour $service : $DIGEST"
+          exit 1
+        fi
+
+        IMAGE="${CI_REGISTRY_IMAGE}/${service}@${DIGEST}"
+
+        echo "Image : $IMAGE"
+
+        echo "Signature Cosign..."
+        cosign sign --key env://COSIGN_PRIVATE_KEY --tlog-upload=false --yes "$IMAGE"
+
+        echo "Vérification avec cosign.pub..."
+        cosign verify --key cosign.pub --insecure-ignore-tlog "$IMAGE"
+
+        echo "SUCCES : $service signé et vérifié."
+
+      done
+
+      echo "========== TOUTES LES SIGNATURES SONT VALIDES =========="

@@ -5,25 +5,27 @@ metadata:
   annotations:
     policies.kyverno.io/title: Verify Image Signature
     policies.kyverno.io/description: >
-      Bloque le déploiement de toute image non signée par Cosign.
-      Seules les images signées avec notre clé privée sont autorisées.
+      Vérifie la signature Cosign des images du registre du projet.
 spec:
-  validationFailureAction: Enforce   # Enforce = bloque, Audit = alerte seulement
+  validationFailureAction: Enforce
   background: false
+  webhookTimeoutSeconds: 30
   rules:
     - name: check-image-signature
       match:
         any:
-        - resources:
-            kinds:
-              - Pod
-            namespaces:
-              - devsecops-prod
+          - resources:
+              kinds: [Pod]
+              namespaces: [devsecops-prod, devsecops-staging]
       verifyImages:
         - imageReferences:
-            - "*/auth-service:*"
-            - "*/app-service:*"
-            - "*/file-service:*"
+            - "registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/*"
+          imageRegistryCredentials:
+            secrets:
+              - gitlab-registry-auth
+          required: true
+          verifyDigest: true
+          mutateDigest: false
           attestors:
             - count: 1
               entries:
@@ -33,3 +35,5 @@ spec:
                       MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPl0zmVxKrSbMr6eSs8Qonw+mm4Pc
                       X7ChGgADnxcyRfhbNIZ8eXWTCwErwq6EoVBOZR74r3CMzZBp3lRyIgQxNw==
                       -----END PUBLIC KEY-----
+                    rekor:
+                      ignoreTlog: true
