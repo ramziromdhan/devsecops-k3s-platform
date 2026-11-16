@@ -160,8 +160,8 @@ try:
     
     check(
         "L'administrateur voit les éléments des différents propriétaires",
-        any(item["owner_email"] == "bob@example.test" for item in admin_items)
-        and all(item["owner_email"] != "alice@example.test" for item in admin_items)
+        any(item["owner_email"] == "alice@example.test" for item in admin_items)
+        and any(item["owner_email"] == "bob@example.test" for item in admin_items)
     )
 
     # Alice peut supprimer son propre élément.
