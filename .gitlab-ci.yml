@@ -293,7 +293,7 @@ sign-images:
         echo "Image : $IMAGE"
 
         echo "Signature Cosign..."
-        cosign sign --key env://COSIGN_PRIVATE_KEY --signing-config cosign-signing-config.json --yes  "$IMAGE"
+        cosign sign --key "$COSIGN_PRIVATE_KEY"  --signing-config cosign-signing-config.json  --yes "$IMAGE"
 
         echo "Vérification avec cosign.pub..."
         cosign verify --key cosign.pub --insecure-ignore-tlog  "$IMAGE"
