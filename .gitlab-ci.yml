@@ -300,7 +300,7 @@ deploy-production:
   variables:
     KUBE_NAMESPACE: "devsecops-prod"
 
-    before_script:
+  before_script:
     - |
       set -eu
 
