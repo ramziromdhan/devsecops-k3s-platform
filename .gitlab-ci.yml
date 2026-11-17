@@ -278,3 +278,156 @@ sign-images:
     paths:
       - verified-images.env
     expire_in: 7 days
+
+# ==========================================
+# DEPLOIEMENT KUBERNETES - PRODUCTION
+# ==========================================
+
+deploy-production:
+  stage: deploy
+
+  image:
+    name: alpine/helm:3.17.3
+    entrypoint: [""]
+
+  tags:
+    - build
+
+  needs:
+    - job: sign-images
+      artifacts: true
+
+  variables:
+    KUBE_NAMESPACE: "devsecops-prod"
+
+    before_script:
+    - |
+      set -eu
+
+      echo "========== VERIFICATION GITLAB AGENT =========="
+
+      : "${KUBECONFIG:?KUBECONFIG absent}"
+      : "${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE absente}"
+
+      apk add --no-cache kubectl
+
+      echo "Contexte Kubernetes :"
+      kubectl config current-context
+
+      echo
+      echo "Namespaces accessibles :"
+      kubectl get namespace "$KUBE_NAMESPACE"
+
+      echo
+      echo "Vérification des permissions :"
+      kubectl auth can-i get deployments -n "$KUBE_NAMESPACE"
+      kubectl auth can-i patch deployments -n "$KUBE_NAMESPACE"
+
+      echo
+      echo "Version Helm :"
+      helm version --short
+
+      echo "=========================================="
+      echo " VERIFICATION DE L'ENVIRONNEMENT"
+      echo "=========================================="
+
+      : "${KUBECONFIG:?ERREUR : variable KUBECONFIG absente}"
+      : "${CI_REGISTRY_IMAGE:?ERREUR : CI_REGISTRY_IMAGE absente}"
+
+      echo "Namespace cible : ${KUBE_NAMESPACE}"
+      echo "Registry : ${CI_REGISTRY_IMAGE}"
+
+      echo
+      echo "Versions des outils :"
+      helm version --short
+
+  script:
+    - |
+      set -eu
+
+      echo "=========================================="
+      echo " VERIFICATION DES DIGESTS COSIGN"
+      echo "=========================================="
+
+      : "${AUTH_SERVICE_DIGEST:?Digest auth-service absent}"
+      : "${APP_SERVICE_DIGEST:?Digest app-service absent}"
+      : "${FILE_SERVICE_DIGEST:?Digest file-service absent}"
+
+      for digest in \
+        "$AUTH_SERVICE_DIGEST" \
+        "$APP_SERVICE_DIGEST" \
+        "$FILE_SERVICE_DIGEST"; do
+
+        printf '%s' "$digest" |
+          grep -Eq '^sha256:[a-f0-9]{64}$' || {
+            echo "ERREUR : digest invalide"
+            exit 1
+          }
+      done
+
+      echo "Les trois digests sont valides."
+
+      echo
+      echo "=========================================="
+      echo " VERIFICATION DU CLUSTER KUBERNETES"
+      echo "=========================================="
+
+      helm list --namespace "$KUBE_NAMESPACE"
+
+      echo
+      echo "=========================================="
+      echo " DEPLOIEMENT AUTH-SERVICE"
+      echo "=========================================="
+
+      helm upgrade --install auth-service helm/auth-service \
+        --namespace "$KUBE_NAMESPACE" \
+        --set-string image.repository="${CI_REGISTRY_IMAGE}/auth-service" \
+        --set-string image.digest="$AUTH_SERVICE_DIGEST" \
+        --set-string image.pullPolicy="Always" \
+        --wait \
+        --timeout 5m
+
+      echo
+      echo "=========================================="
+      echo " DEPLOIEMENT APP-SERVICE"
+      echo "=========================================="
+
+      helm upgrade --install app-service helm/app-service \
+        --namespace "$KUBE_NAMESPACE" \
+        --set-string image.repository="${CI_REGISTRY_IMAGE}/app-service" \
+        --set-string image.digest="$APP_SERVICE_DIGEST" \
+        --set-string image.pullPolicy="Always" \
+        --wait \
+        --timeout 5m
+
+      echo
+      echo "=========================================="
+      echo " DEPLOIEMENT FILE-SERVICE"
+      echo "=========================================="
+
+      helm upgrade --install file-service helm/file-service \
+        --namespace "$KUBE_NAMESPACE" \
+        --set-string image.repository="${CI_REGISTRY_IMAGE}/file-service" \
+        --set-string image.digest="$FILE_SERVICE_DIGEST" \
+        --set-string image.pullPolicy="Always" \
+        --wait \
+        --timeout 5m
+
+      echo
+      echo "=========================================="
+      echo " VERIFICATION DES RELEASES HELM"
+      echo "=========================================="
+
+      helm list --namespace "$KUBE_NAMESPACE"
+
+      echo
+      echo "DEPLOIEMENT TERMINE AVEC SUCCES."
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+      when: manual
+
+  allow_failure: false
+
+  environment:
+    name: production
