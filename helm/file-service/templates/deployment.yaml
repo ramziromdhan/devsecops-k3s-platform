@@ -14,7 +14,7 @@ spec:
       labels:
         app: file-service
     spec:
-      serviceAccountName: app-service
+      serviceAccountName: file-service-sa
       imagePullSecrets:
         - name: gitlab-registry-auth
       automountServiceAccountToken: false
