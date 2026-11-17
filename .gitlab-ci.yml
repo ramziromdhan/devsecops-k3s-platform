@@ -299,47 +299,46 @@ deploy-production:
 
   variables:
     KUBE_NAMESPACE: "devsecops-prod"
+    KUBE_CONTEXT: "ramzy.romdhan/devsecops-k3s-platform:k3s-prod"
 
   before_script:
-    - |
-      set -eu
+  - |
+    set -eu
 
-      echo "========== VERIFICATION GITLAB AGENT =========="
+    echo "=========================================="
+    echo " VERIFICATION GITLAB KUBERNETES AGENT"
+    echo "=========================================="
 
-      : "${KUBECONFIG:?KUBECONFIG absent}"
-      : "${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE absente}"
+    : "${KUBECONFIG:?ERREUR : KUBECONFIG absent}"
+    : "${KUBE_CONTEXT:?ERREUR : KUBE_CONTEXT absent}"
+    : "${CI_REGISTRY_IMAGE:?ERREUR : CI_REGISTRY_IMAGE absente}"
 
-      apk add --no-cache kubectl
+    apk add --no-cache kubectl
 
-      echo "Contexte Kubernetes :"
-      kubectl config current-context
+    echo
+    echo "Contextes Kubernetes disponibles :"
+    kubectl config get-contexts
 
-      echo
-      echo "Namespaces accessibles :"
-      kubectl get namespace "$KUBE_NAMESPACE"
+    echo
+    echo "Sélection du contexte GitLab Agent :"
+    kubectl config use-context "$KUBE_CONTEXT"
 
-      echo
-      echo "Vérification des permissions :"
-      kubectl auth can-i get deployments -n "$KUBE_NAMESPACE"
-      kubectl auth can-i patch deployments -n "$KUBE_NAMESPACE"
+    echo
+    echo "Contexte Kubernetes sélectionné :"
+    kubectl config current-context
 
-      echo
-      echo "Version Helm :"
-      helm version --short
+    echo
+    echo "Vérification du namespace :"
+    kubectl get namespace "$KUBE_NAMESPACE"
 
-      echo "=========================================="
-      echo " VERIFICATION DE L'ENVIRONNEMENT"
-      echo "=========================================="
+    echo
+    echo "Vérification des permissions :"
+    kubectl auth can-i get deployments -n "$KUBE_NAMESPACE"
+    kubectl auth can-i patch deployments -n "$KUBE_NAMESPACE"
 
-      : "${KUBECONFIG:?ERREUR : variable KUBECONFIG absente}"
-      : "${CI_REGISTRY_IMAGE:?ERREUR : CI_REGISTRY_IMAGE absente}"
-
-      echo "Namespace cible : ${KUBE_NAMESPACE}"
-      echo "Registry : ${CI_REGISTRY_IMAGE}"
-
-      echo
-      echo "Versions des outils :"
-      helm version --short
+    echo
+    echo "Version Helm :"
+    helm version --short
 
   script:
     - |
