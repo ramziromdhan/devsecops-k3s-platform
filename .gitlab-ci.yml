@@ -11,7 +11,7 @@ stages:
   - build
   - sign
   - deploy
-  - dast
+  - security-dast
   - promote
 
 variables:
@@ -533,7 +533,7 @@ deploy-staging:
 # ============================================================
 
 dast-staging:
-  stage: dast
+  stage: security-dast
 
   image:
     name: ghcr.io/zaproxy/zaproxy:stable
