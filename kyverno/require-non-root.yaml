@@ -10,7 +10,7 @@ spec:
         any:
         - resources:
             kinds: [Pod]
-            namespaces: [devsecops-prod]
+            namespaces: [devsecops-prod, devsecops-staging]
       validate:
         message: "Les conteneurs doivent tourner avec un utilisateur non-root (runAsNonRoot: true)"
         pattern:

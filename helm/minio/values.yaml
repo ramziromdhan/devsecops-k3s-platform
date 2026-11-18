@@ -5,8 +5,11 @@ image:
   tag: RELEASE.2024-12-18T13-15-44Z
   pullPolicy: IfNotPresent
 
-rootUser: "minioadmin"
-rootPassword: "minioadmin"
+auth:
+  createSecret: false
+  existingSecret: minio
+  rootUser: ""
+  rootPassword: ""
 
 persistence:
   enabled: true
