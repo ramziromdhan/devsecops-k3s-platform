@@ -489,7 +489,7 @@ deploy-staging:
       kubectl get deployments -n "$KUBE_NAMESPACE"
 
       for deployment in \
-        auth-db app-db minio \
+        auth-db app-db minio-minio \
         auth-service app-service file-service gateway; do
 
         kubectl rollout status deployment/"$deployment" \
