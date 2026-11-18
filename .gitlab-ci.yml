@@ -373,8 +373,8 @@ deploy-staging:
       echo
       echo "========== 4. CREATION DES SECRETS =========="
 
-      AUTH_DATABASE_URL="postgres://authuser:${AUTH_DB_PASSWORD}@auth-db:5432/authdb"
-      APP_DATABASE_URL="postgres://appuser:${APP_DB_PASSWORD}@app-db:5432/appdb"
+      AUTH_DATABASE_URL="postgresql://authuser:${AUTH_DB_PASSWORD}@auth-db:5432/authdb"
+      APP_DATABASE_URL="postgresql://appuser:${APP_DB_PASSWORD}@app-db:5432/appdb"
 
       kubectl create secret generic auth-db-secret \
         --namespace "$KUBE_NAMESPACE" \
