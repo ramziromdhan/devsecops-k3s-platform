@@ -208,6 +208,10 @@ buildkit-images:
       - file-service-metadata.json
     expire_in: 7 days
 
+
+# ==========================================
+# scan-images
+# ==========================================
 scan-images:
   stage: scan-images
   tags: [ci]
@@ -227,6 +231,7 @@ scan-images:
     - |
       set -eu
 
+      : "${CI_REGISTRY:?CI_REGISTRY manquant}"
       : "${CI_REGISTRY_USER:?CI_REGISTRY_USER manquant}"
       : "${CI_REGISTRY_PASSWORD:?CI_REGISTRY_PASSWORD manquant}"
 
@@ -239,12 +244,11 @@ scan-images:
         echo "========== SCAN IMAGE : ${SERVICE} =========="
 
         META="${SERVICE}-metadata.json"
-
-        if [ ! -s "$META" ]; then
-          echo "ERREUR : metadata absente : $META"
+        test -s "$META" || {
+          echo "ERREUR : fichier metadata absent : $META"
           SCAN_FAILED=1
           continue
-        fi
+        }
 
         DIGEST="$(sed -n 's/.*"containerimage.digest"[[:space:]]*:[[:space:]]*"\(sha256:[a-f0-9]\{64\}\)".*/\1/p' "$META" | head -n 1)"
 
@@ -255,16 +259,30 @@ scan-images:
         fi
 
         IMAGE="${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
-        echo "Image : ${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
+        echo "Image analysée : ${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
 
-        if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache"           --timeout 20m image           --scanners vuln           --format json           --output "trivy-${SERVICE}-image-report.json"           --exit-code 0           "$IMAGE"; then
-          echo "ERREUR : scan impossible pour $SERVICE"
+        echo "--- Génération du rapport JSON ---"
+        if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" \
+          --timeout 20m image \
+          --scanners vuln \
+          --format json \
+          --output "trivy-${SERVICE}-image-report.json" \
+          --exit-code 0 \
+          "$IMAGE"; then
+          echo "ERREUR : analyse impossible pour $SERVICE"
           SCAN_FAILED=1
           continue
         fi
 
-        if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache"           --timeout 20m image           --scanners vuln           --severity HIGH,CRITICAL           --ignore-unfixed           --exit-code 1           "$IMAGE"; then
-          echo "ALERTE : vulnérabilités HIGH/CRITICAL non corrigées dans $SERVICE"
+        echo "--- Contrôle HIGH / CRITICAL non corrigées ---"
+        if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" \
+          --timeout 20m image \
+          --scanners vuln \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --exit-code 1 \
+          "$IMAGE"; then
+          echo "ALERTE : vulnérabilités HIGH/CRITICAL détectées dans $SERVICE"
           SCAN_FAILED=1
         fi
       done
@@ -300,7 +318,15 @@ sign-images:
       umask 077
       apk add --no-cache cosign jq
       cosign version
+      echo "========== DIAGNOSTIC GITLAB =========="
+      echo "Branche : ${CI_COMMIT_REF_NAME}"
+      echo "Branche protégée : ${CI_COMMIT_REF_PROTECTED}"
 
+      if [ "${COSIGN_PRIVATE_KEY+x}" = "x" ]; then
+        echo "COSIGN_PRIVATE_KEY : PRESENTE"
+      else
+        echo "COSIGN_PRIVATE_KEY : ABSENTE"
+      fi
       : "${COSIGN_PRIVATE_KEY:?variable absente}"
       : "${COSIGN_PASSWORD:?variable absente}"
       : "${CI_REGISTRY:?}" "${CI_REGISTRY_IMAGE:?}" "${CI_REGISTRY_USER:?}" "${CI_REGISTRY_PASSWORD:?}"
