@@ -557,6 +557,12 @@ dast-staging:
       echo "========== 1. VERIFICATION =========="
 
       : "${STAGING_URL:?STAGING_URL absente}"
+      : "${CI_TEST_USER:?CI_TEST_USER absent}"
+      : "${CI_TEST_PASS:?CI_TEST_PASS absent}"
+
+      export TEST_USER="$CI_TEST_USER"
+      export TEST_PASS="$CI_TEST_PASS"
+
       : "${TEST_USER:?TEST_USER absent}"
       : "${TEST_PASS:?TEST_PASS absent}"
 
