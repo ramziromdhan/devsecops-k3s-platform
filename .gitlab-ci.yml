@@ -570,6 +570,19 @@ dast-staging:
 
       mkdir -p "$ZAP_REPORT_DIR"
 
+      echo "========== PREPARATION DU REPERTOIRE ZAP =========="
+      if [ -e /zap/wrk ] || [ -L /zap/wrk ]; then
+        echo "ERREUR : /zap/wrk existe déjà ; vérification nécessaire."
+        ls -ld /zap/wrk
+        exit 1
+      fi
+
+      ln -s "$CI_PROJECT_DIR" /zap/wrk
+
+      test -d /zap/wrk
+      test -w /zap/wrk
+      echo "Répertoire ZAP prêt : $(readlink -f /zap/wrk)"
+
       echo "Cible staging configurée."
       echo "Hook JWT présent."
 
