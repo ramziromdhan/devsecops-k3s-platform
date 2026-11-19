@@ -9,6 +9,7 @@ stages:
   - test
   - security
   - build
+  - scan-images
   - sign
   - deploy
   - security-dast
@@ -207,6 +208,94 @@ buildkit-images:
       - file-service-metadata.json
     expire_in: 7 days
 
+
+# ==========================================
+# scan-images
+# ==========================================
+scan-images:
+  stage: scan-images
+  tags: [ci]
+  image:
+    name: ghcr.io/aquasecurity/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+    entrypoint: [""]
+  needs:
+    - job: buildkit-images
+      artifacts: true
+  cache:
+    key: trivy-db-v0.76.1
+    paths:
+      - .trivycache/
+    policy: pull-push
+    when: always
+  script:
+    - |
+      set -eu
+
+      : "${CI_REGISTRY:?CI_REGISTRY manquant}"
+      : "${CI_REGISTRY_USER:?CI_REGISTRY_USER manquant}"
+      : "${CI_REGISTRY_PASSWORD:?CI_REGISTRY_PASSWORD manquant}"
+
+      export TRIVY_USERNAME="$CI_REGISTRY_USER"
+      export TRIVY_PASSWORD="$CI_REGISTRY_PASSWORD"
+
+      SCAN_FAILED=0
+
+      for SERVICE in auth-service app-service file-service; do
+        echo "========== SCAN IMAGE : ${SERVICE} =========="
+
+        META="${SERVICE}-metadata.json"
+        test -s "$META" || {
+          echo "ERREUR : fichier metadata absent : $META"
+          SCAN_FAILED=1
+          continue
+        }
+
+        DIGEST="$(sed -n 's/.*"containerimage.digest"[[:space:]]*:[[:space:]]*"\(sha256:[a-f0-9]\{64\}\)".*/\1/p' "$META" | head -n 1)"
+
+        if ! printf '%s\n' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
+          echo "ERREUR : digest invalide pour $SERVICE"
+          SCAN_FAILED=1
+          continue
+        fi
+
+        IMAGE="${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
+        echo "Image analysée : ${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
+
+        echo "--- Génération du rapport JSON ---"
+        if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" \
+          --timeout 20m image \
+          --scanners vuln \
+          --format json \
+          --output "trivy-${SERVICE}-image-report.json" \
+          --exit-code 0 \
+          "$IMAGE"; then
+          echo "ERREUR : analyse impossible pour $SERVICE"
+          SCAN_FAILED=1
+          continue
+        fi
+
+        echo "--- Contrôle HIGH / CRITICAL non corrigées ---"
+        if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" \
+          --timeout 20m image \
+          --scanners vuln \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --exit-code 1 \
+          "$IMAGE"; then
+          echo "ALERTE : vulnérabilités HIGH/CRITICAL détectées dans $SERVICE"
+          SCAN_FAILED=1
+        fi
+      done
+
+      exit "$SCAN_FAILED"
+  artifacts:
+    when: always
+    paths:
+      - trivy-auth-service-image-report.json
+      - trivy-app-service-image-report.json
+      - trivy-file-service-image-report.json
+    expire_in: 7 days
+
 # ==========================================
 # SIGNATURE ET VERIFICATION COSIGN
 # ==========================================
@@ -221,13 +310,23 @@ sign-images:
   needs:
     - job: buildkit-images
       artifacts: true
+    - job: scan-images
+      artifacts: false
   script:
     - |
       set -eu
       umask 077
       apk add --no-cache cosign jq
       cosign version
+      echo "========== DIAGNOSTIC GITLAB =========="
+      echo "Branche : ${CI_COMMIT_REF_NAME}"
+      echo "Branche protégée : ${CI_COMMIT_REF_PROTECTED}"
 
+      if [ "${COSIGN_PRIVATE_KEY+x}" = "x" ]; then
+        echo "COSIGN_PRIVATE_KEY : PRESENTE"
+      else
+        echo "COSIGN_PRIVATE_KEY : ABSENTE"
+      fi
       : "${COSIGN_PRIVATE_KEY:?variable absente}"
       : "${COSIGN_PASSWORD:?variable absente}"
       : "${CI_REGISTRY:?}" "${CI_REGISTRY_IMAGE:?}" "${CI_REGISTRY_USER:?}" "${CI_REGISTRY_PASSWORD:?}"
