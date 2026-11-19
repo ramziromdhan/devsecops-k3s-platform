@@ -1,44 +1,57 @@
-"""
-ZAP hook pour authentification JWT automatique
-"""
+"""Hook ZAP : authentification JWT, renouvelée en arrière-plan."""
+import json, os, threading, time, urllib.parse, urllib.request
+
+RULE = "JWT Authentication"
+REFRESH_SECONDS = 480        # le jeton dure 15 min
+
+
+def _login(base, user, password):
+    req = urllib.request.Request(
+        base + "/auth/token",
+        data=urllib.parse.urlencode({"username": user, "password": password}).encode(),
+        headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST")
+    with urllib.request.urlopen(req, timeout=15) as r:
+        body = json.loads(r.read().decode())
+    token = body.get("access_token")
+    if not isinstance(token, str) or not token.strip():
+        raise RuntimeError("pas de JWT valide dans la réponse")
+    return body.get("token_type", "bearer").capitalize(), token
+
+
+def _install(zap, name, token_type, token):
+    zap.replacer.add_rule(description=name, enabled=True, matchtype="REQ_HEADER",
+                          matchregex=False, matchstring="Authorization",
+                          replacement=f"{token_type} {token}")
+
+
+def _refresh(zap, base, user, password, state):
+    while True:
+        time.sleep(REFRESH_SECONDS)
+        try:
+            token_type, token = _login(base, user, password)
+            state["n"] += 1
+            new = f"{RULE} {state['n']}"
+            _install(zap, new, token_type, token)       # ajout avant retrait : pas de trou
+            zap.replacer.remove_rule(state["name"])
+            state["name"] = new
+            print("[ZAP Hook] jeton renouvelé.", flush=True)
+        except Exception as exc:                          # jamais le jeton ni le mot de passe
+            print(f"[ZAP Hook] ERREUR de renouvellement : {type(exc).__name__}", flush=True)
+
 
 def zap_started(zap, target):
-    import urllib.request, json, urllib.parse, os
-
-    # Récupérer les identifiants depuis les variables d'environnement (passées via Docker)
-    test_user = os.environ.get('TEST_USER')
-    test_pass = os.environ.get('TEST_PASS')
-
-    if not test_user or not test_pass:
-        print("[ZAP Hook] ❌ Erreur : Les variables d'environnement TEST_USER ou TEST_PASS sont introuvables.")
-        return
-
-    # Utiliser les identifiants sécurisés pour générer le token
-    data = urllib.parse.urlencode({
-        'username': test_user,
-        'password': test_pass
-    }).encode()
-
-    req = urllib.request.Request(
-        f'http://{target.split("//")[1].split("/")[0]}/auth/token',
-        data=data,
-        method='POST'
-    )
-
+    user, password = os.environ.get("TEST_USER"), os.environ.get("TEST_PASS")
+    if not user or not password:
+        raise RuntimeError("[ZAP Hook] TEST_USER ou TEST_PASS absent")
+    p = urllib.parse.urlsplit(target)
+    if p.scheme not in ("http", "https") or not p.netloc:
+        raise RuntimeError("[ZAP Hook] URL cible invalide")
+    base = f"{p.scheme}://{p.netloc}"
     try:
-        with urllib.request.urlopen(req) as response:
-            result = json.loads(response.read())
-            token = result.get('access_token', '')
-
-            # Injecter le token dans toutes les requêtes ZAP
-            zap.replacer.add_rule(
-                description='JWT Auth',
-                enabled=True,
-                matchtype='REQ_HEADER',
-                matchregex=False,
-                matchstring='Authorization',
-                replacement=f'Bearer {token}'
-            )
-            print(f"[ZAP Hook] ✅ JWT token injected successfully")
-    except Exception as e:
-        print(f"[ZAP Hook] ❌ Auth failed: {e}")
+        token_type, token = _login(base, user, password)
+    except Exception as exc:
+        raise RuntimeError(f"[ZAP Hook] échec de l'authentification : {type(exc).__name__}") from exc
+    state = {"n": 0, "name": RULE}
+    _install(zap, RULE, token_type, token)
+    threading.Thread(target=_refresh, args=(zap, base, user, password, state), daemon=True).start()
+    print("[ZAP Hook] authentification JWT configurée, renouvellement toutes les 8 min.", flush=True)

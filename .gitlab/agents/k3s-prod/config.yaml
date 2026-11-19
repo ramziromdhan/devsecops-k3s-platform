@@ -1,0 +1,3 @@
+ci_access:
+  projects:
+    - id: ramzy.romdhan/devsecops-k3s-platform

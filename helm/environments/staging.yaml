@@ -1,0 +1,6 @@
+# Configuration spécifique à l'environnement staging.
+
+dnsResolver: "10.43.0.10"
+
+service:
+  nodePort: 30081

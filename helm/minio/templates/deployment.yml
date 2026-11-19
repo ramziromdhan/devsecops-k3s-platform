@@ -14,9 +14,6 @@ spec:
       labels:
         app: minio
     spec:
-      serviceAccountName: app-service
-      imagePullSecrets:
-        - name: gitlab-registry
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -37,12 +34,12 @@ spec:
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:
-                  name: minio
+                  name: {{ .Values.auth.existingSecret }}
                   key: rootUser
             - name: MINIO_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: minio
+                  name: {{ .Values.auth.existingSecret }}
                   key: rootPassword
             - name: MINIO_PROMETHEUS_AUTH_TYPE
               value: "public"
