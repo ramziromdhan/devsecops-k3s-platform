@@ -40,18 +40,43 @@ def _refresh(zap, base, user, password, state):
 
 
 def zap_started(zap, target):
-    user, password = os.environ.get("TEST_USER"), os.environ.get("TEST_PASS")
+    user = os.environ.get("TEST_USER")
+    password = os.environ.get("TEST_PASS")
+
     if not user or not password:
         raise RuntimeError("[ZAP Hook] TEST_USER ou TEST_PASS absent")
-    p = urllib.parse.urlsplit(target)
-    if p.scheme not in ("http", "https") or not p.netloc:
-        raise RuntimeError("[ZAP Hook] URL cible invalide")
-    base = f"{p.scheme}://{p.netloc}"
-    try:
-        token_type, token = _login(base, user, password)
-    except Exception as exc:
-        raise RuntimeError(f"[ZAP Hook] échec de l'authentification : {type(exc).__name__}") from exc
-    state = {"n": 0, "name": RULE}
+
+    staging_url = os.environ.get("STAGING_URL", "").strip()
+
+    if staging_url:
+        parsed = urllib.parse.urlsplit(staging_url)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.netloc
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise RuntimeError("[ZAP Hook] STAGING_URL invalide")
+        base = staging_url.rstrip("/")
+    else:
+        parsed = urllib.parse.urlsplit(target)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise RuntimeError("[ZAP Hook] STAGING_URL absent et cible HTTP invalide")
+        base = f"{parsed.scheme}://{parsed.netloc}"
+
+    token_type, token = _login(base, user, password)
     _install(zap, RULE, token_type, token)
-    threading.Thread(target=_refresh, args=(zap, base, user, password, state), daemon=True).start()
-    print("[ZAP Hook] authentification JWT configurée, renouvellement toutes les 8 min.", flush=True)
+
+    state = {"n": 0, "name": RULE}
+    threading.Thread(
+        target=_refresh,
+        args=(zap, base, user, password, state),
+        daemon=True,
+    ).start()
+
+    print(
+        "[ZAP Hook] Authentification JWT configurée, renouvellement toutes les 8 min.",
+        flush=True,
+    )

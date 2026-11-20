@@ -33,6 +33,7 @@ data:
         add_header Referrer-Policy         "strict-origin-when-cross-origin" always;
         add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
         add_header Cache-Control           "no-store"                        always;
+        add_header Cross-Origin-Resource-Policy "same-origin" always;
         add_header X-Request-ID            $request_id                       always;
 
         proxy_set_header Host            $host;
@@ -83,6 +84,14 @@ data:
             set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
             proxy_pass $file;
         }
+        # Erreurs générées par la gateway : JSON, même format que FastAPI
+        error_page 404 = @gw_not_found;
+        error_page 429 = @gw_rate_limited;
+        error_page 502 503 504 = @gw_unavailable;
+        location @gw_not_found    { default_type application/json; return 404 '{"detail":"Not Found"}'; }
+        location @gw_rate_limited { default_type application/json; return 429 '{"detail":"Too Many Requests"}'; }
+        location @gw_unavailable  { default_type application/json; return 503 '{"detail":"Service Unavailable"}'; }
+
         location = /health {
             access_log off;               # les sondes k8s ne polluent pas les logs
             default_type application/json;
