@@ -903,7 +903,13 @@ zap-api-staging:
 
       echo "========== 4. CONFIGURATION DU SERVEUR OPENAPI =========="
 
-      python3 - "$CI_PROJECT_DIR/openapi.json" "$STAGING_URL" <<'PY'
+      mkdir -p /tmp/zap-work
+
+      ZAP_OPENAPI_FILE="/tmp/zap-work/openapi.json"
+
+      cp "$CI_PROJECT_DIR/openapi.json" "$ZAP_OPENAPI_FILE"
+
+      python3 - "$ZAP_OPENAPI_FILE" "$STAGING_URL" <<'PY'
       import json
       import sys
 
@@ -931,7 +937,7 @@ zap-api-staging:
       ZAP_STATUS=0
 
       if zap-api-scan.py \
-        -t "$CI_PROJECT_DIR/openapi.json" \
+        -t "$ZAP_OPENAPI_FILE" \
         -f openapi \
         --hook="$CI_PROJECT_DIR/tests/security/zap-auth-hook.py" \
         -I \
