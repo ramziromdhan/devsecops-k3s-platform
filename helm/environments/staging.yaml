@@ -4,3 +4,8 @@ dnsResolver: "10.43.0.10"
 
 service:
   nodePort: 30081
+
+# Limites élevées uniquement pour les scans DAST du staging.
+rateLimit:
+  api: 30000r/m
+  login: 3000r/m
