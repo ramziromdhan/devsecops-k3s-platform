@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"log"
 	"time"
@@ -8,27 +10,61 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	_ "github.com/lib/pq"
+
 	"gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/config"
 	"gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/handler"
 	"gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/middleware"
 	"gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/internal/storage"
+	"gitlab.com/ramzy.romdhan/devsecops-k3s-platform/services/file-service/migrations"
 )
 
 func main() {
+	log.SetFlags(0)
+
 	cfg := config.Load()
 
+	if cfg.DatabaseURL == "" {
+		log.Fatal("DATABASE_URL is not configured")
+	}
+
+	// Open PostgreSQL connection.
+	db, err := sql.Open("postgres", cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("Failed to open PostgreSQL connection: %v", err)
+	}
+	defer db.Close()
+
+	// Verify PostgreSQL availability.
+	pingCtx, cancelPing := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelPing()
+
+	if err := db.PingContext(pingCtx); err != nil {
+		log.Fatalf("PostgreSQL is unavailable: %v", err)
+	}
+
+	log.Println("PostgreSQL connection established")
+
+	// Apply database migrations before starting HTTP routes.
+	migrationCtx, cancelMigration := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelMigration()
+
+	if err := migrations.Up(migrationCtx, db); err != nil {
+		log.Fatalf("Database migration failed: %v", err)
+	}
+
+	log.Println("Database migrations applied successfully")
+
+	// Initialize MinIO.
 	minioClient, err := storage.NewMinioClient(cfg)
 	if err != nil {
 		log.Fatalf("Failed to connect to MinIO: %v", err)
 	}
 
-	log.SetFlags(0)
-
 	r := gin.New()
 	r.Use(gin.Recovery())
 
 	// JSON structured request logging.
-	// Requests without a matching route are intentionally excluded.
 	r.Use(func(c *gin.Context) {
 		start := time.Now()
 
@@ -36,7 +72,6 @@ func main() {
 
 		route := c.FullPath()
 
-		// Do not log unmatched requests.
 		if route == "" {
 			return
 		}
@@ -67,7 +102,7 @@ func main() {
 		c.Next()
 	})
 
-	h := handler.New(cfg, minioClient)
+	h := handler.New(cfg, minioClient, db)
 
 	// Health check.
 	r.GET("/health", func(c *gin.Context) {

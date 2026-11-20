@@ -20,12 +20,7 @@ type Handler struct {
 	db    *sql.DB
 }
 
-func New(cfg *config.Config, minio *storage.MinioClient) *Handler {
-	// Ne pas ignorer l'erreur sql.Open au cas où l'URL est mal formatée
-	db, err := sql.Open("postgres", cfg.DatabaseURL)
-	if err != nil {
-		log.Fatalf("Failed to open DB connection: %v", err)
-	}
+func New(cfg *config.Config, minio *storage.MinioClient, db *sql.DB) *Handler {
 	return &Handler{cfg: cfg, minio: minio, db: db}
 }
 
