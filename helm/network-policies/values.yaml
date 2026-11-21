@@ -1,0 +1,3 @@
+minioPublic:
+  enabled: false
+  allowedCidr: ""

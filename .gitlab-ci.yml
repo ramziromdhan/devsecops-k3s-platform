@@ -325,6 +325,12 @@ deploy-staging:
 
       . "$STAGING_ENV_FILE"
 
+      : "${MINIO_PUBLIC_ENDPOINT:?MINIO_PUBLIC_ENDPOINT absente de STAGING_ENV_FILE}"
+      case "$MINIO_PUBLIC_ENDPOINT" in
+        http://*|https://*) ;;
+        *) echo "MINIO_PUBLIC_ENDPOINT doit commencer par http:// ou https://"; exit 1 ;;
+      esac
+
       : "${JWT_SECRET_KEY:?JWT_SECRET_KEY absente}"
       : "${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD absente}"
       : "${APP_DB_PASSWORD:?APP_DB_PASSWORD absente}"
@@ -406,7 +412,7 @@ deploy-staging:
       kubectl create secret generic file-service-secret \
         --namespace "$KUBE_NAMESPACE" \
         --from-literal=MINIO_ENDPOINT=minio:9000 \
-        --from-literal=MINIO_PUBLIC_ENDPOINT="" \
+        --from-literal=MINIO_PUBLIC_ENDPOINT="$MINIO_PUBLIC_ENDPOINT" \
         --from-literal=MINIO_ACCESS_KEY="$MINIO_ROOT_USER" \
         --from-literal=MINIO_SECRET_KEY="$MINIO_ROOT_PASSWORD" \
         --from-literal=MINIO_BUCKET=uploads \
@@ -430,6 +436,7 @@ deploy-staging:
 
       helm upgrade --install minio helm/minio \
         --namespace "$KUBE_NAMESPACE" \
+        --values helm/minio/values-staging.yaml \
         --wait --timeout 5m
 
       echo
@@ -441,6 +448,7 @@ deploy-staging:
 
       helm upgrade --install network-policies helm/network-policies \
         --namespace "$KUBE_NAMESPACE" \
+        --values helm/network-policies/values-staging.yaml \
         --wait --timeout 2m
 
       echo
@@ -472,6 +480,13 @@ deploy-staging:
         --set-string image.digest="$FILE_SERVICE_DIGEST" \
         --set-string image.pullPolicy=Always \
         --wait --timeout 5m
+
+      echo "Rechargement de la configuration file-service..."
+      kubectl rollout restart deployment/file-service \
+        --namespace "$KUBE_NAMESPACE"
+      kubectl rollout status deployment/file-service \
+        --namespace "$KUBE_NAMESPACE" \
+        --timeout=180s
 
       echo
       echo "========== 11. DEPLOIEMENT GATEWAY =========="

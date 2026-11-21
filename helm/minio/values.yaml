@@ -27,3 +27,11 @@ resources:
   limits:
     cpu: "500m"
     memory: "768Mi"
+# Accès navigateur : désactivé par défaut
+publicService:
+  enabled: false
+  nodePort: 30900
+
+# CORS global MinIO : désactivé par défaut
+cors:
+  allowOrigin: ""
