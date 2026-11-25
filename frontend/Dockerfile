@@ -27,7 +27,10 @@ RUN VITE_API_BASE_URL="" npm run build
 # ============================================================
 # ÉTAPE 2 : Serveur de fichiers statiques Nginx
 # ============================================================
-FROM nginx:1.27-alpine AS final
+FROM nginx:alpine AS final
+
+# Appliquer les correctifs de sécurité Alpine disponibles
+RUN apk upgrade --no-cache
 
 # Supprimer la configuration Nginx par défaut
 RUN rm -f /etc/nginx/conf.d/default.conf
