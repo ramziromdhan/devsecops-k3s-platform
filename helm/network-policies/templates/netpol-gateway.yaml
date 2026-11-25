@@ -30,6 +30,12 @@ spec:
               app: file-service
       ports:
         - port: 8003
+    - to:
+        - podSelector:
+            matchLabels:
+              app: frontend
+      ports:
+        - port: 8080
     - to:                         # DNS k3s
         - namespaceSelector:
             matchLabels:

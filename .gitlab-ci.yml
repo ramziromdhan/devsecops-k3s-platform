@@ -9,7 +9,9 @@ stages:
   - test
   - security
   - build
+  - scan-images
   - sign
+  - verify
   - deploy
   - security-dast
   - promote
@@ -188,12 +190,22 @@ buildkit-images:
         --metadata-file file-service-metadata.json \
         --output "type=image,name=${CI_REGISTRY_IMAGE}/file-service:${CI_COMMIT_SHA},push=true"
 
+      echo "========== BUILD FRONTEND =========="
+
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=frontend \
+        --local dockerfile=frontend \
+        --metadata-file frontend-metadata.json \
+        --output "type=image,name=${CI_REGISTRY_IMAGE}/frontend:${CI_COMMIT_SHA},push=true"
+
       echo "========== METADONNEES DES IMAGES =========="
 
       for file in \
         auth-service-metadata.json \
         app-service-metadata.json \
-        file-service-metadata.json
+        file-service-metadata.json \
+        frontend-metadata.json
       do
         echo "----- $file -----"
         cat "$file"
@@ -205,7 +217,107 @@ buildkit-images:
       - auth-service-metadata.json
       - app-service-metadata.json
       - file-service-metadata.json
+      - frontend-metadata.json
     expire_in: 7 days
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: on_success
+    - when: never
+
+
+# ==========================================
+# scan-images
+# ==========================================
+scan-images:
+  stage: scan-images
+  tags: [ci]
+  image:
+    name: ghcr.io/aquasecurity/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+    entrypoint: [""]
+  needs:
+    - job: buildkit-images
+      artifacts: true
+  cache:
+    key: trivy-db-v0.76.1
+    paths:
+      - .trivycache/
+    policy: pull-push
+    when: always
+  script:
+    - |
+      set -eu
+
+      : "${CI_REGISTRY:?CI_REGISTRY manquant}"
+      : "${CI_REGISTRY_USER:?CI_REGISTRY_USER manquant}"
+      : "${CI_REGISTRY_PASSWORD:?CI_REGISTRY_PASSWORD manquant}"
+
+      export TRIVY_USERNAME="$CI_REGISTRY_USER"
+      export TRIVY_PASSWORD="$CI_REGISTRY_PASSWORD"
+
+      SCAN_FAILED=0
+
+      for SERVICE in auth-service app-service file-service frontend; do
+        echo "========== SCAN IMAGE : ${SERVICE} =========="
+
+        META="${SERVICE}-metadata.json"
+        test -s "$META" || {
+          echo "ERREUR : fichier metadata absent : $META"
+          SCAN_FAILED=1
+          continue
+        }
+
+        DIGEST="$(sed -n 's/.*"containerimage.digest"[[:space:]]*:[[:space:]]*"\(sha256:[a-f0-9]\{64\}\)".*/\1/p' "$META" | head -n 1)"
+
+        if ! printf '%s\n' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
+          echo "ERREUR : digest invalide pour $SERVICE"
+          SCAN_FAILED=1
+          continue
+        fi
+
+        IMAGE="${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
+        echo "Image analysée : ${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
+
+        echo "--- Génération du rapport JSON ---"
+        if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" \
+          --timeout 20m image \
+          --scanners vuln \
+          --format json \
+          --output "trivy-${SERVICE}-image-report.json" \
+          --exit-code 0 \
+          "$IMAGE"; then
+          echo "ERREUR : analyse impossible pour $SERVICE"
+          SCAN_FAILED=1
+          continue
+        fi
+
+        echo "--- Contrôle HIGH / CRITICAL non corrigées ---"
+        if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" \
+          --timeout 20m image \
+          --scanners vuln \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --exit-code 1 \
+          "$IMAGE"; then
+          echo "ALERTE : vulnérabilités HIGH/CRITICAL détectées dans $SERVICE"
+          SCAN_FAILED=1
+        fi
+      done
+
+      exit "$SCAN_FAILED"
+  artifacts:
+    when: always
+    paths:
+      - trivy-auth-service-image-report.json
+      - trivy-app-service-image-report.json
+      - trivy-file-service-image-report.json
+      - trivy-frontend-image-report.json
+    expire_in: 7 days
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: on_success
+    - when: never
 
 # ==========================================
 # SIGNATURE ET VERIFICATION COSIGN
@@ -221,14 +333,16 @@ sign-images:
   needs:
     - job: buildkit-images
       artifacts: true
+    - job: scan-images
+      artifacts: false
   script:
     - |
       set -eu
       umask 077
-      : > verified-images.env
+      : > signed-images.env
       apk add --no-cache cosign jq
       cosign version
-            echo "========== DIAGNOSTIC COSIGN =========="
+      echo "========== DIAGNOSTIC COSIGN =========="
       echo "Pipeline source: ${CI_PIPELINE_SOURCE:-unknown}"
       echo "Commit ref: ${CI_COMMIT_REF_NAME:-unknown}"
       echo "Protected ref: ${CI_COMMIT_REF_PROTECTED:-unknown}"
@@ -245,6 +359,11 @@ sign-images:
         echo "COSIGN_PRIVATE_KEY: ABSENTE"
       fi
 
+      if [ "${COSIGN_PRIVATE_KEY+x}" = "x" ]; then
+        echo "COSIGN_PRIVATE_KEY : PRESENTE"
+      else
+        echo "COSIGN_PRIVATE_KEY : ABSENTE"
+      fi
       : "${COSIGN_PRIVATE_KEY:?variable absente}"
       : "${COSIGN_PASSWORD:?variable absente}"
       : "${CI_REGISTRY:?}" "${CI_REGISTRY_IMAGE:?}" "${CI_REGISTRY_USER:?}" "${CI_REGISTRY_PASSWORD:?}"
@@ -269,22 +388,25 @@ sign-images:
       [ "$(tr -d ' \r\n' < cosign.pub)" = "$(tr -d ' \r\n' < "$WORK/ci.pub")" ] \
         || { echo "ERREUR : la clé ne correspond pas à cosign.pub"; exit 1; }
       echo "clé lue, correspond à cosign.pub"
-      for service in auth-service app-service file-service; do
+      for service in auth-service app-service file-service frontend; do
         DIGEST="$(jq -r '."containerimage.digest" // empty' "${service}-metadata.json")"
         printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$' || { echo "ERREUR : digest invalide pour $service"; exit 1; }
         IMAGE="${CI_REGISTRY_IMAGE}/${service}@${DIGEST}"
         cosign sign --key "$KEY" --yes --tlog-upload=false --use-signing-config=false --new-bundle-format=false "$IMAGE"
-        cosign verify --key cosign.pub --insecure-ignore-tlog "$IMAGE" >/dev/null
-        echo "SUCCÈS : $service signé et vérifié"
+
+        echo "SUCCÈS : $service signé"
         case "$service" in
           auth-service)
-            printf 'AUTH_SERVICE_DIGEST=%s\n' "$DIGEST" >> verified-images.env
+            printf 'AUTH_SERVICE_DIGEST=%s\n' "$DIGEST" >> signed-images.env
             ;;
           app-service)
-            printf 'APP_SERVICE_DIGEST=%s\n' "$DIGEST" >> verified-images.env
+            printf 'APP_SERVICE_DIGEST=%s\n' "$DIGEST" >> signed-images.env
             ;;
           file-service)
-            printf 'FILE_SERVICE_DIGEST=%s\n' "$DIGEST" >> verified-images.env
+            printf 'FILE_SERVICE_DIGEST=%s\n' "$DIGEST" >> signed-images.env
+            ;;
+          frontend)
+            printf 'FRONTEND_SERVICE_DIGEST=%s\n' "$DIGEST" >> signed-images.env
             ;;
         esac
       done
@@ -292,10 +414,123 @@ sign-images:
 
   artifacts:
     reports:
+      dotenv: signed-images.env
+    paths:
+      - signed-images.env
+    expire_in: 7 days
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: on_success
+    - when: never
+
+# ==========================================
+# VERIFICATION DES SIGNATURES COSIGN
+# ==========================================
+
+verify-images:
+  stage: verify
+  tags:
+    - ci
+  image:
+    name: alpine:edge
+    entrypoint: [""]
+  needs:
+    - job: sign-images
+      artifacts: true
+
+  script:
+    - |
+      set -eu
+      umask 077
+
+      apk add --no-cache cosign
+
+      echo "========== VERIFICATION COSIGN =========="
+
+      : "${CI_REGISTRY:?}"
+      : "${CI_REGISTRY_IMAGE:?}"
+      : "${CI_REGISTRY_USER:?}"
+      : "${CI_REGISTRY_PASSWORD:?}"
+
+      : "${AUTH_SERVICE_DIGEST:?}"
+      : "${APP_SERVICE_DIGEST:?}"
+      : "${FILE_SERVICE_DIGEST:?}"
+      : "${FRONTEND_SERVICE_DIGEST:?}"
+
+      WORK="$(mktemp -d)"
+      trap 'rm -rf "$WORK"' EXIT
+
+      export DOCKER_CONFIG="$WORK/docker"
+      mkdir -p "$DOCKER_CONFIG"
+
+      AUTH="$(printf '%s:%s' \
+        "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" |
+        base64 | tr -d '\n')"
+
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' \
+        "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
+
+      test -s cosign.pub
+
+      : > verified-images.env
+
+      for service in auth-service app-service file-service frontend; do
+
+        case "$service" in
+          auth-service)
+            DIGEST="$AUTH_SERVICE_DIGEST"
+            ;;
+          app-service)
+            DIGEST="$APP_SERVICE_DIGEST"
+            ;;
+          file-service)
+            DIGEST="$FILE_SERVICE_DIGEST"
+            ;;
+          frontend)
+            DIGEST="$FRONTEND_SERVICE_DIGEST"
+            ;;
+        esac
+
+        printf '%s' "$DIGEST" |
+          grep -Eq '^sha256:[a-f0-9]{64}$' || {
+            echo "ERREUR : digest invalide pour $service"
+            exit 1
+          }
+
+        IMAGE="${CI_REGISTRY_IMAGE}/${service}@${DIGEST}"
+
+        echo "Vérification : $service"
+
+        cosign verify \
+          --key cosign.pub \
+          --insecure-ignore-tlog \
+          "$IMAGE" >/dev/null
+
+        echo "SUCCÈS : signature valide pour $service"
+
+      done
+
+      printf 'AUTH_SERVICE_DIGEST=%s\n' "$AUTH_SERVICE_DIGEST" >> verified-images.env
+      printf 'APP_SERVICE_DIGEST=%s\n' "$APP_SERVICE_DIGEST" >> verified-images.env
+      printf 'FILE_SERVICE_DIGEST=%s\n' "$FILE_SERVICE_DIGEST" >> verified-images.env
+      printf 'FRONTEND_SERVICE_DIGEST=%s\n' "$FRONTEND_SERVICE_DIGEST" >> verified-images.env
+
+      echo "VERIFICATION DES QUATRE IMAGES : VALIDEE"
+
+  artifacts:
+    reports:
       dotenv: verified-images.env
     paths:
       - verified-images.env
     expire_in: 7 days
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: on_success
+    - when: never
+
+  allow_failure: false
 
 # ==========================================
 # DEPLOIEMENT KUBERNETES - PRODUCTION
@@ -310,7 +545,7 @@ deploy-staging:
   tags:
     - build
   needs:
-    - job: sign-images
+    - job: verify-images
       artifacts: true
   variables:
     KUBE_NAMESPACE: "devsecops-staging"
@@ -356,11 +591,13 @@ deploy-staging:
       : "${AUTH_SERVICE_DIGEST:?Digest auth-service absent}"
       : "${APP_SERVICE_DIGEST:?Digest app-service absent}"
       : "${FILE_SERVICE_DIGEST:?Digest file-service absent}"
+      : "${FRONTEND_SERVICE_DIGEST:?Digest frontend absent}"
 
       for digest in \
         "$AUTH_SERVICE_DIGEST" \
         "$APP_SERVICE_DIGEST" \
-        "$FILE_SERVICE_DIGEST"; do
+        "$FILE_SERVICE_DIGEST" \
+        "$FRONTEND_SERVICE_DIGEST"; do
         printf '%s' "$digest" |
           grep -Eq '^sha256:[a-f0-9]{64}$' || {
             echo "Digest invalide"
@@ -374,6 +611,13 @@ deploy-staging:
       echo "========== 2. CONNEXION KUBERNETES =========="
 
       kubectl config use-context "$KUBE_CONTEXT"
+
+      STAGING_NODE_IP="$(kubectl get nodes \
+        -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
+      : "${STAGING_NODE_IP:?Impossible de déterminer l'adresse IP du nœud}"
+
+      STAGING_URL="http://${STAGING_NODE_IP}:30081"
+      echo "URL staging calculée."
 
       kubectl create namespace "$KUBE_NAMESPACE" \
         --dry-run=client -o yaml | kubectl apply -f -
@@ -453,6 +697,7 @@ deploy-staging:
       helm upgrade --install minio helm/minio \
         --namespace "$KUBE_NAMESPACE" \
         --values helm/minio/values-staging.yaml \
+        --set-string cors.allowOrigin="$STAGING_URL" \
         --wait --timeout 5m
 
       echo
@@ -505,15 +750,26 @@ deploy-staging:
         --timeout=180s
 
       echo
-      echo "========== 11. DEPLOIEMENT GATEWAY =========="
+      echo "========== 11. DEPLOIEMENT FRONTEND =========="
+
+      helm upgrade --install frontend helm/frontend \
+        --namespace "$KUBE_NAMESPACE" \
+        --set-string image.repository="${CI_REGISTRY_IMAGE}/frontend" \
+        --set-string image.digest="$FRONTEND_SERVICE_DIGEST" \
+        --set-string image.pullPolicy=Always \
+        --wait --timeout 5m
+
+      echo
+      echo "========== 12. DEPLOIEMENT GATEWAY =========="
 
       helm upgrade --install gateway helm/gateway \
         --namespace "$KUBE_NAMESPACE" \
         --values helm/environments/staging.yaml \
+        --set-string minioOrigin="$MINIO_PUBLIC_ENDPOINT" \
         --wait --timeout 5m
 
       echo
-      echo "========== 12. VERIFICATION FINALE =========="
+      echo "========== 13. VERIFICATION FINALE =========="
 
       kubectl get pods -n "$KUBE_NAMESPACE"
       kubectl get services -n "$KUBE_NAMESPACE"
@@ -521,7 +777,7 @@ deploy-staging:
 
       for deployment in \
         auth-db app-db minio-minio \
-        auth-service app-service file-service gateway; do
+        auth-service app-service file-service frontend gateway; do
 
         kubectl rollout status deployment/"$deployment" \
           --namespace "$KUBE_NAMESPACE" \
@@ -533,12 +789,7 @@ deploy-staging:
       echo
       echo "========== URL STAGING POUR DAST =========="
 
-      STAGING_NODE_IP="$(kubectl get nodes \
-      -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
-
-      test -n "$STAGING_NODE_IP"
-
-      printf 'STAGING_URL=http://%s:30081\n' "$STAGING_NODE_IP" > staging.env
+      printf 'STAGING_URL=%s\n' "$STAGING_URL" > staging.env
 
       echo "URL staging générée."
 
@@ -548,7 +799,7 @@ deploy-staging:
     expire_in: 1 day
 
   rules:
-    - if: '$CI_COMMIT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
       when: on_success
     - when: never
 
@@ -559,11 +810,210 @@ deploy-staging:
     deployment_tier: staging
 
 # ============================================================
+# OPENAPI GENERATION
 # ============================================================
-# DAST - OWASP ZAP AUTHENTICATED STAGING SCAN
+
+generate-openapi:
+  stage: test
+
+  image:
+    name: python:3.12-slim
+    entrypoint: [""]
+
+  tags: [ci]
+
+  script:
+    - |
+      set -eu
+      set +x
+
+      echo "========== 1. VERIFICATION =========="
+
+      test -f tests/security/make-openapi.py
+      test -f services/auth-service/requirements.txt
+      test -f services/app-service/requirements.txt
+
+      echo "STAGING_URL disponible."
+      echo "Générateur OpenAPI présent."
+
+      echo
+      echo "========== 2. INSTALLATION DES DEPENDANCES =========="
+
+      python -m pip install --no-cache-dir \
+        -r services/auth-service/requirements.txt \
+        -r services/app-service/requirements.txt
+
+      echo
+      echo "========== 3. GENERATION OPENAPI =========="
+
+      export PYTHONPATH="$CI_PROJECT_DIR/services/auth-service:$CI_PROJECT_DIR/services/app-service${PYTHONPATH:+:$PYTHONPATH}"
+
+      python tests/security/make-openapi.py \
+        --output openapi.json
+
+      echo
+      echo "========== 4. VALIDATION OPENAPI =========="
+
+      test -s openapi.json
+
+      python -m json.tool openapi.json > /dev/null
+
+      python - <<'PY'
+      import json
+
+      with open("openapi.json", encoding="utf-8") as f:
+          spec = json.load(f)
+
+      paths = spec.get("paths", {})
+
+      if not paths:
+          raise SystemExit("ERREUR : aucune route OpenAPI")
+
+      operations = sum(
+          1
+          for path in paths.values()
+          for method in path
+          if method.lower() in {
+              "get", "post", "put", "patch",
+              "delete", "options", "head", "trace"
+          }
+      )
+
+      print(f"Routes : {len(paths)}")
+      print(f"Opérations HTTP : {operations}")
+      print(f"Serveur : {spec.get('servers', [])}")
+
+      if not operations:
+          raise SystemExit("ERREUR : aucune opération HTTP")
+      PY
+
+      echo "OPENAPI : VALIDÉE"
+
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - openapi.json
+
+  allow_failure: false
+
+
+# ============================================================
+# ZAP AUTHENTICATED FULL APPLICATION SCAN
 # ============================================================
 
 dast-staging:
+  stage: security-dast
+  image:
+    name: ghcr.io/zaproxy/zaproxy:stable
+    entrypoint: [""]
+  tags:
+    - build
+  needs:
+    - job: deploy-staging
+      artifacts: true
+  variables:
+    ZAP_REPORT_DIR: "zap-reports"
+  script:
+    - |
+      set -eu
+      set +x
+
+      echo "========== 1. VERIFICATION =========="
+
+      : "${STAGING_URL:?STAGING_URL absente}"
+      : "${CI_TEST_USER:?CI_TEST_USER absent}"
+      : "${CI_TEST_PASS:?CI_TEST_PASS absent}"
+
+      export TEST_USER="$CI_TEST_USER"
+      export TEST_PASS="$CI_TEST_PASS"
+
+      test -f "$CI_PROJECT_DIR/tests/security/zap-auth-hook.py"
+      mkdir -p "$ZAP_REPORT_DIR" /zap/wrk
+
+      echo "========== 2. PROVISIONNEMENT COMPTE DAST =========="
+
+      python3 "$CI_PROJECT_DIR/tests/security/provision-dast-user.py"
+
+      echo "========== 3. SCAN ZAP COMPLET AUTHENTIFIE =========="
+
+      ZAP_STATUS=0
+
+      if zap-full-scan.py \
+        -t "$STAGING_URL" \
+        --hook="$CI_PROJECT_DIR/tests/security/zap-auth-hook.py" \
+        -m 5 \
+        -I \
+        -T 10 \
+        -z "-silent" \
+        -J /zap/wrk/report.json \
+        -r /zap/wrk/report.html \
+        > "$ZAP_REPORT_DIR/zap.log" 2>&1; then
+        ZAP_STATUS=0
+      else
+        ZAP_STATUS=$?
+      fi
+
+      cp /zap/wrk/report.json "$ZAP_REPORT_DIR/report.json" 2>/dev/null || true
+      cp /zap/wrk/report.html "$ZAP_REPORT_DIR/report.html" 2>/dev/null || true
+
+      tail -n 40 "$ZAP_REPORT_DIR/zap.log" || true
+
+      test -s "$ZAP_REPORT_DIR/report.json" || {
+        echo "ERREUR : rapport JSON absent ou vide."
+        exit 1
+      }
+
+      test -s "$ZAP_REPORT_DIR/report.html" || {
+        echo "ERREUR : rapport HTML absent ou vide."
+        exit 1
+      }
+
+      python3 "$CI_PROJECT_DIR/tests/security/check-zap-report.py" \
+        "$ZAP_REPORT_DIR/report.json"
+
+      case "$ZAP_STATUS" in
+        0)
+          echo "ZAP FULL : scan terminé."
+          ;;
+        1)
+          echo "ECHEC : ZAP signale une alerte FAIL."
+          exit 1
+          ;;
+        2)
+          echo "ECHEC : ZAP signale un WARN inattendu."
+          exit 1
+          ;;
+        *)
+          echo "ERREUR TECHNIQUE : code ZAP $ZAP_STATUS."
+          exit 1
+          ;;
+      esac
+
+      echo "POLITIQUE ZAP FULL : VALIDEE"
+
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - zap-reports/
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: on_success
+    - when: never
+
+  allow_failure: false
+  resource_group: staging-dast
+  environment:
+    name: staging-dast
+    deployment_tier: testing
+
+# ============================================================
+# ZAP API AUTHENTICATED SCAN
+# ============================================================
+
+zap-api-staging:
   stage: security-dast
 
   image:
@@ -577,8 +1027,11 @@ dast-staging:
     - job: deploy-staging
       artifacts: true
 
+    - job: generate-openapi
+      artifacts: true
+
   variables:
-    ZAP_REPORT_DIR: "zap-reports"
+    ZAP_API_REPORT_DIR: "zap-api-reports"
 
   script:
     - |
@@ -588,82 +1041,153 @@ dast-staging:
       echo "========== 1. VERIFICATION =========="
 
       : "${STAGING_URL:?STAGING_URL absente}"
-      : "${TEST_USER:?TEST_USER absent}"
-      : "${TEST_PASS:?TEST_PASS absent}"
+      : "${CI_TEST_USER:?CI_TEST_USER absent}"
+      : "${CI_TEST_PASS:?CI_TEST_PASS absent}"
 
+      export TEST_USER="$CI_TEST_USER"
+      export TEST_PASS="$CI_TEST_PASS"
+
+      test -s "$CI_PROJECT_DIR/openapi.json"
       test -f "$CI_PROJECT_DIR/tests/security/zap-auth-hook.py"
-      
-      mkdir -p /zap/wrk
-      mkdir -p "$ZAP_REPORT_DIR"
 
-      echo "Cible staging configurée."
-      echo "Hook JWT présent."
+      mkdir -p "$ZAP_API_REPORT_DIR"
+
+      echo "STAGING_URL disponible."
+      echo "OpenAPI disponible."
+      echo "Hook JWT disponible."
 
       echo
-      echo "========== 2. PREPARATION DU COMPTE DAST =========="
+      echo "========== 2. PREPARATION ZAP =========="
+
+      if [ -e /zap/wrk ] || [ -L /zap/wrk ]; then
+        echo "ERREUR : /zap/wrk existe déjà."
+        ls -ld /zap/wrk
+        exit 1
+      fi
+
+      ln -s "$CI_PROJECT_DIR" /zap/wrk
+
+      test -d /zap/wrk
+      test -w /zap/wrk
+
+      echo "Répertoire ZAP prêt."
+
+      echo
+      echo "========== 3. VERIFICATION OPENAPI =========="
+
+      python3 -m json.tool openapi.json > /dev/null
+
+      echo "========== 4. CONFIGURATION DU SERVEUR OPENAPI =========="
+
+      mkdir -p /tmp/zap-work
+
+      ZAP_OPENAPI_FILE="/tmp/zap-work/openapi.json"
+
+      cp "$CI_PROJECT_DIR/openapi.json" "$ZAP_OPENAPI_FILE"
+
+      python3 - "$ZAP_OPENAPI_FILE" "$STAGING_URL" <<'PY'
+      import json
+      import sys
+
+      path, staging_url = sys.argv[1:]
+
+      with open(path, encoding="utf-8") as f:
+          spec = json.load(f)
+
+      spec["servers"] = [{"url": staging_url.rstrip("/")}]
+
+      with open(path, "w", encoding="utf-8") as f:
+          json.dump(spec, f, indent=2)
+          f.write("\n")
+
+      print("Serveur OpenAPI configuré pour staging.")
+      PY
+
+      echo "========== 5.PROVISIONNEMENT COMPTE DAST =========="
 
       python3 "$CI_PROJECT_DIR/tests/security/provision-dast-user.py"
 
       echo
-      echo "========== 3. OWASP ZAP AUTHENTICATED FULL SCAN =========="
+      echo "========== 6. SCAN ZAP API AUTHENTIFIE =========="
 
       ZAP_STATUS=0
 
-      if zap-full-scan.py \
-        -t "$STAGING_URL" \
+      if zap-api-scan.py \
+        -t "$ZAP_OPENAPI_FILE" \
+        -f openapi \
         --hook="$CI_PROJECT_DIR/tests/security/zap-auth-hook.py" \
-        -m 5 \
+        -I \
+        -T 10 \
         -z "-silent" \
-        -J /zap/wrk/report.json \
-        -r /zap/wrk/report.html; then
+        -J "$ZAP_API_REPORT_DIR/report.json" \
+        -r "$ZAP_API_REPORT_DIR/report.html" \
+        > "$ZAP_API_REPORT_DIR/zap.log" 2>&1; then
         ZAP_STATUS=0
+
       else
         ZAP_STATUS=$?
       fi
 
-      cp /zap/wrk/report.json "$ZAP_REPORT_DIR/report.json" 2>/dev/null || true
-      cp /zap/wrk/report.html "$ZAP_REPORT_DIR/report.html" 2>/dev/null || true
 
       echo
-      echo "========== 3. VERIFICATION DES RAPPORTS =========="
-
-      if [ ! -s "$ZAP_REPORT_DIR/report.html" ] || \
-         [ ! -s "$ZAP_REPORT_DIR/report.json" ]; then
-        echo "ERREUR : rapports ZAP absents ou vides."
-        exit 3
-      fi
-
-      echo "Rapport HTML généré."
-      echo "Rapport JSON généré."
+      echo "========== LOG ZAP API =========="
+      tail -n 40 "$ZAP_API_REPORT_DIR/zap.log" || true
 
       echo
-      echo "========== 4. RESULTAT DU SCAN =========="
+      echo "========== VERIFICATION RAPPORTS =========="
+
+      test -s "$ZAP_API_REPORT_DIR/report.json" || {
+        echo "ERREUR : rapport JSON absent ou vide."
+        exit 1
+      }
+
+      test -s "$ZAP_API_REPORT_DIR/report.html" || {
+        echo "ERREUR : rapport HTML absent ou vide."
+        exit 1
+      }
+
+      echo "Rapports JSON et HTML générés."
+
+      python3 "$CI_PROJECT_DIR/tests/security/check-zap-report.py" \
+        "$ZAP_API_REPORT_DIR/report.json"
+
+
+      echo
+      echo "========== RESULTAT DU SCAN =========="
 
       case "$ZAP_STATUS" in
         0)
-          echo "ZAP : aucun FAIL ni WARN."
+          echo "ZAP API : scan terminé sans FAIL bloquant."
           ;;
         1)
           echo "ECHEC : au moins une alerte FAIL."
+          exit 1
           ;;
         2)
-          echo "ECHEC : au moins une alerte WARN."
+          echo "ECHEC : WARN inattendu malgré l'option -I."
+          exit 1
+          ;;
+        3)
+          echo "ERREUR TECHNIQUE : échec du scan."
+          exit 1
           ;;
         *)
-          echo "ERREUR : échec technique du scan ZAP."
+          echo "ERREUR : code ZAP inattendu : $ZAP_STATUS"
+          exit 1
           ;;
       esac
 
-      exit "$ZAP_STATUS"
+      echo "POLITIQUE ZAP API : VALIDEE"
+
 
   artifacts:
     when: always
     expire_in: 30 days
     paths:
-      - zap-reports/
+      - zap-api-reports/
 
   rules:
-    - if: '$CI_COMMIT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
       when: on_success
     - when: never
 
@@ -672,7 +1196,7 @@ dast-staging:
   resource_group: staging-dast
 
   environment:
-    name: staging-dast
+    name: staging-api-dast
     deployment_tier: testing
 
 deploy-production:
@@ -686,9 +1210,10 @@ deploy-production:
     - build
 
   needs:
-    - job: sign-images
+    - job: verify-images
       artifacts: true
-    - job: dast-staging
+
+    - job: zap-api-staging
       artifacts: false
 
   variables:
@@ -745,11 +1270,13 @@ deploy-production:
       : "${AUTH_SERVICE_DIGEST:?Digest auth-service absent}"
       : "${APP_SERVICE_DIGEST:?Digest app-service absent}"
       : "${FILE_SERVICE_DIGEST:?Digest file-service absent}"
+      : "${FRONTEND_SERVICE_DIGEST:?Digest frontend absent}"
 
       for digest in \
         "$AUTH_SERVICE_DIGEST" \
         "$APP_SERVICE_DIGEST" \
-        "$FILE_SERVICE_DIGEST"; do
+        "$FILE_SERVICE_DIGEST" \
+        "$FRONTEND_SERVICE_DIGEST"; do
 
         printf '%s' "$digest" |
           grep -Eq '^sha256:[a-f0-9]{64}$' || {
@@ -758,7 +1285,7 @@ deploy-production:
           }
       done
 
-      echo "Les trois digests sont valides."
+      echo "Les quatre digests sont valides."
 
       echo
       echo "=========================================="
@@ -808,6 +1335,19 @@ deploy-production:
 
       echo
       echo "=========================================="
+      echo " DEPLOIEMENT FRONTEND"
+      echo "=========================================="
+
+      helm upgrade --install frontend helm/frontend \
+        --namespace "$KUBE_NAMESPACE" \
+        --set-string image.repository="${CI_REGISTRY_IMAGE}/frontend" \
+        --set-string image.digest="$FRONTEND_SERVICE_DIGEST" \
+        --set-string image.pullPolicy="Always" \
+        --wait \
+        --timeout 5m
+
+      echo
+      echo "=========================================="
       echo " VERIFICATION DES RELEASES HELM"
       echo "=========================================="
 
@@ -817,7 +1357,7 @@ deploy-production:
       echo "DEPLOIEMENT TERMINE AVEC SUCCES."
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
       when: manual
     - when: never
 

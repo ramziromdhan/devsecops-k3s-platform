@@ -3,4 +3,4 @@ publicService:
   nodePort: 30900
 
 cors:
-  allowOrigin: "http://localhost:3000"
+  allowOrigin: ""
