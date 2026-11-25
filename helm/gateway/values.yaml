@@ -21,3 +21,6 @@ resources:
 rateLimit:
   api: 30r/m
   login: 5r/m
+
+# Origine publique MinIO autorisée par la CSP.
+minioOrigin: ""

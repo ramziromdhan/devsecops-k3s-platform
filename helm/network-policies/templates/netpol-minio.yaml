@@ -7,12 +7,23 @@ spec:
     matchLabels:
       app: minio
   policyTypes:
-  - Ingress
+    - Ingress
   ingress:
-  - from:
-    - podSelector:
-        matchLabels:
-          app: file-service
-    ports:
-    - protocol: TCP
-      port: 9000
+    # Accès interne depuis file-service
+    - from:
+        - podSelector:
+            matchLabels:
+              app: file-service
+      ports:
+        - protocol: TCP
+          port: 9000
+
+    # Accès navigateur via NodePort, uniquement si activé
+    {{- if .Values.minioPublic.enabled }}
+    - from:
+        - ipBlock:
+            cidr: {{ required "minioPublic.allowedCidr est obligatoire lorsque minioPublic.enabled=true" .Values.minioPublic.allowedCidr | quote }}
+      ports:
+        - protocol: TCP
+          port: 9000
+    {{- end }}

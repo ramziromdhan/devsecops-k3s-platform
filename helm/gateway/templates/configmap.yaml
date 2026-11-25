@@ -11,6 +11,13 @@ data:
         ~^/download/  "/download/[REDACTED]";
         default       $request_uri;
     }
+
+    # Distinguer la navigation navigateur (GET sans Authorization, Accept text/html)
+    # des appels API/XHR pour les chemins partagés (/upload, /admin/items).
+    map "$request_method:$http_authorization:$http_accept" $browser_nav {
+        ~*^GET::.*text/html  1;
+        default              0;
+    }
     log_format json escape=json
       '{"time":"$time_iso8601","request_id":"$request_id","remote_addr":"$remote_addr",'
       '"method":"$request_method","uri":"$loggable_uri","status":$status,'
@@ -27,20 +34,26 @@ data:
         access_log /dev/stdout json;     # au niveau server : remplace le log par défaut
         resolver {{ .Values.dnsResolver }} valid=5s ipv6=off;
 
-        add_header X-Frame-Options         "DENY"                            always;
-        add_header X-Content-Type-Options  "nosniff"                         always;
-        add_header X-XSS-Protection        "0"                               always;
-        add_header Referrer-Policy         "strict-origin-when-cross-origin" always;
-        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
-        add_header Cache-Control           "no-store"                        always;
-        add_header Cross-Origin-Resource-Policy "same-origin" always;
-        add_header X-Request-ID            $request_id                       always;
+        add_header X-Frame-Options              "DENY"                            always;
+        add_header X-Content-Type-Options       "nosniff"                         always;
+        add_header X-XSS-Protection             "0"                               always;
+        add_header Referrer-Policy              "strict-origin-when-cross-origin" always;
+        # CSP adaptée React SPA : scripts/styles/images/polices depuis la même origine,
+        # connexions API limitées à 'self', aucun inline-script ni eval autorisé.
+        add_header Content-Security-Policy      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' {{ .Values.minioOrigin }}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header Cache-Control                "no-store"                        always;
+        add_header Cross-Origin-Resource-Policy "same-origin"                     always;
+        add_header X-Request-ID                 $request_id                       always;
 
         proxy_set_header Host            $host;
         proxy_set_header X-Real-IP       $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Request-ID    $request_id;
         proxy_read_timeout 30s;
+
+        # ==================================================================
+        # API ROUTES — backend services (priorité sur les routes SPA)
+        # ==================================================================
 
         location = /auth/token {
             limit_req zone=login burst=3 nodelay;
@@ -52,19 +65,46 @@ data:
             set $auth http://auth-service.{{ .Release.Namespace }}.svc.cluster.local:8001;
             proxy_pass $auth;
         }
+
+        # /admin/users → page React admin (aucun endpoint backend à ce chemin exact)
+        # /admin/items → navigation navigateur vers React, appels API vers app-service
+        # Toutes les autres routes /admin/* → app-service (API)
+        location = /admin/users {
+            set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
+            proxy_pass $fe;
+        }
+        location = /admin/items {
+            limit_req zone=api burst=10 nodelay;
+            set $admin_items_target http://app-service.{{ .Release.Namespace }}.svc.cluster.local:8002;
+            if ($browser_nav = 1) {
+                set $admin_items_target http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
+            }
+            proxy_pass $admin_items_target;
+        }
         location /admin/ {
             limit_req zone=api burst=10 nodelay;
             set $app http://app-service.{{ .Release.Namespace }}.svc.cluster.local:8002;
             proxy_pass $app;
         }
+
         location /items {
             limit_req zone=api burst=10 nodelay;
             set $app http://app-service.{{ .Release.Namespace }}.svc.cluster.local:8002;
             proxy_pass $app;
         }
+        # /upload → navigation navigateur vers React, appels API (POST/XHR) vers file-service
+        location = /upload {
+            limit_req zone=api burst=10 nodelay;
+            client_max_body_size 10m;
+            set $upload_target http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
+            if ($browser_nav = 1) {
+                set $upload_target http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
+            }
+            proxy_pass $upload_target;
+        }
         location /files/ {
             limit_req zone=api burst=10 nodelay;
-            client_max_body_size 1m;      # JSON de contrôle ; à confirmer avec le code Go
+            client_max_body_size 1m;
             set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
             proxy_pass $file;
         }
@@ -73,17 +113,53 @@ data:
             set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
             proxy_pass $file;
         }
+        # /download/<token> → file-service (préfixe avec sous-chemin)
         location /download/ {
             limit_req zone=api burst=10 nodelay;
             set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
             proxy_pass $file;
         }
-        location /upload {
-            limit_req zone=api burst=10 nodelay;
-            client_max_body_size 10m;
-            set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
-            proxy_pass $file;
+
+        # ==================================================================
+        # FRONTEND SPA — React (fichiers statiques + fallback BrowserRouter)
+        # Priorité après les routes API pour éviter de masquer les appels XHR.
+        # ==================================================================
+
+        # /download exact (sans sous-chemin) → page React « Shared Documents »
+        location = /download {
+            set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
+            proxy_pass $fe;
         }
+
+        # Assets statiques Vite : hashed filenames (conserve les headers de sécurité du bloc server)
+        location ~* ^/assets/ {
+            set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
+            proxy_pass $fe;
+        }
+
+        # Favicon et autres ressources à la racine
+        location ~* \.(ico|png|svg|webmanifest)$ {
+            set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
+            proxy_pass $fe;
+        }
+
+        # Fallback SPA : toutes les routes React non couvertes par une règle API
+        # Doit être en dernier pour ne jamais intercepter les appels XHR API.
+        location / {
+            set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
+            proxy_pass $fe;
+        }
+
+        # ==================================================================
+        # GATEWAY HEALTH & ERREURS
+        # ==================================================================
+
+        location = /health {
+            access_log off;
+            default_type application/json;
+            return 200 '{"status":"ok","service":"gateway"}';
+        }
+
         # Erreurs générées par la gateway : JSON, même format que FastAPI
         error_page 404 = @gw_not_found;
         error_page 429 = @gw_rate_limited;
@@ -91,10 +167,4 @@ data:
         location @gw_not_found    { default_type application/json; return 404 '{"detail":"Not Found"}'; }
         location @gw_rate_limited { default_type application/json; return 429 '{"detail":"Too Many Requests"}'; }
         location @gw_unavailable  { default_type application/json; return 503 '{"detail":"Service Unavailable"}'; }
-
-        location = /health {
-            access_log off;               # les sondes k8s ne polluent pas les logs
-            default_type application/json;
-            return 200 '{"status":"ok","service":"gateway"}';
-        }
     }

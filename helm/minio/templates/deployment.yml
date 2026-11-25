@@ -43,6 +43,10 @@ spec:
                   key: rootPassword
             - name: MINIO_PROMETHEUS_AUTH_TYPE
               value: "public"
+            {{- if .Values.cors.allowOrigin }}
+            - name: MINIO_API_CORS_ALLOW_ORIGIN
+              value: {{ .Values.cors.allowOrigin | quote }}
+            {{- end }}
           ports:
             - containerPort: {{ .Values.service.apiPort }}
               name: http

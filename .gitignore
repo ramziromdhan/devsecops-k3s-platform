@@ -65,3 +65,8 @@ tests/security/*-results.txt
 # Project-specific generated files
 # ==================================================
 services/file-service/main
+
+# Frontend dependencies and generated files
+!package-lock.json
+*.tsbuildinfo
+!tsconfig.json
