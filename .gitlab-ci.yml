@@ -592,7 +592,8 @@ dast-staging:
       : "${TEST_PASS:?TEST_PASS absent}"
 
       test -f "$CI_PROJECT_DIR/tests/security/zap-auth-hook.py"
-
+      
+      mkdir -p /zap/wrk
       mkdir -p "$ZAP_REPORT_DIR"
 
       echo "Cible staging configurée."
@@ -613,12 +614,15 @@ dast-staging:
         --hook="$CI_PROJECT_DIR/tests/security/zap-auth-hook.py" \
         -m 5 \
         -z "-silent" \
-        -J "$ZAP_REPORT_DIR/report.json" \
-        -r "$ZAP_REPORT_DIR/report.html"; then
+        -J /zap/wrk/report.json \
+        -r /zap/wrk/report.html; then
         ZAP_STATUS=0
       else
         ZAP_STATUS=$?
       fi
+
+      cp /zap/wrk/report.json "$ZAP_REPORT_DIR/report.json" 2>/dev/null || true
+      cp /zap/wrk/report.html "$ZAP_REPORT_DIR/report.html" 2>/dev/null || true
 
       echo
       echo "========== 3. VERIFICATION DES RAPPORTS =========="
