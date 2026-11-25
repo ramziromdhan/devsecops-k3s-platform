@@ -5,8 +5,8 @@
 [![GitLab CI](https://img.shields.io/badge/GitLab-CI%2FCD-FC6D26?logo=gitlab&logoColor=white)](#8-approche-devsecops-et-cicd)
 [![Security](https://img.shields.io/badge/DevSecOps-Trivy%20%7C%20Cosign%20%7C%20Kyverno%20%7C%20ZAP-2EA44F)](#9-sécurité-de-la-chaîne-dapprovisionnement-logicielle)
 
-> **Projet de Fin d'Études (PFE) — LinSoft 2026**
-> Plateforme microservices de partage sécurisé de documents intégrant une chaîne DevSecOps complète : analyse statique, gestion des secrets, scan de conteneurs, signature cryptographique, contrôle d'admission Kubernetes, tests dynamiques authentifiés et supervision d'exécution.
+> **Projet personnel — DocVault**
+> Plateforme personnelle de partage sécurisé de documents, conçue pour mettre en pratique une démarche DevSecOps de bout en bout : développement d'une application microservices, automatisation des contrôles de sécurité, construction et signature des images, déploiement sur Kubernetes k3s et supervision de la sécurité
 
 ---
 
@@ -38,7 +38,7 @@
 
 ### Identification
 - **Nom du projet :** DocVault (`devsecops-k3s-platform`)
-- **Contexte académique et technique :** Projet de Fin d'Études (PFE) réalisé dans le cadre d'un stage d'ingénierie DevSecOps (LinSoft, 2026).
+- **Contexte :** Projet personnel de conception, de développement et de sécurisation d'une plateforme de partage de documents selon une approche DevSecOps.
 
 ### Problématique
 Le partage de documents sensibles en entreprise expose fréquemment les organisations à quatre risques majeurs :
@@ -55,9 +55,7 @@ Le partage de documents sensibles en entreprise expose fréquemment les organisa
 Plutôt que de réaliser un audit ponctuel en fin de projet, les contrôles de sécurité sont automatisés et rendus **bloquants** à chaque étape du pipeline GitLab CI/CD (*Shift-Left Security*), puis complétés par des contrôles à l'admission et à l'exécution sur Kubernetes k3s.
 
 ### Public cible
-- **Utilisateurs finaux :** collaborateurs échangeant des documents confidentiels avec contrôle de destinataire et preuve d'intégrité.
-- **Administrateurs :** gestion des comptes utilisateurs (activation/désactivation) et supervision des éléments.
-- **Équipes DevSecOps / Jury technique :** démonstration reproductible d'une architecture microservices durcie sur k3s.
+- **Équipes techniques et personnes intéressées par le DevSecOps :**  présentation de l'architecture, des choix techniques et des mécanismes de sécurité mis en œuvre.
 
 ---
 

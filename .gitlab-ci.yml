@@ -59,8 +59,8 @@ semgrep:
   image: semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
   script:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
-    - semgrep scan --config p/security-audit --config p/owasp-top-ten --metrics=off --json-output=semgrep-report.json services/
-    - semgrep scan --config p/security-audit --config p/owasp-top-ten --metrics=off --severity ERROR --error services/
+    - semgrep scan --config p/security-audit --config p/owasp-top-ten --metrics=off --json-output=semgrep-report.json services/ frontend/src/
+    - semgrep scan --config p/security-audit --config p/owasp-top-ten --metrics=off --severity ERROR --error services/ frontend/src/
   artifacts:
     when: always
     paths:
@@ -92,12 +92,22 @@ trivy-deps:
     policy: pull-push
     when: always
   script:
+    # Rapport backend
     - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --format json --output trivy-deps-report.json --exit-code 0 services/
+
+    # Blocage backend
     - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 services/
+
+    # Rapport frontend
+    - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --format json --output trivy-frontend-deps-report.json --exit-code 0 frontend/
+
+    # Blocage frontend
+    - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 frontend/
   artifacts:
     when: always
     paths:
       - trivy-deps-report.json
+      - trivy-frontend-deps-report.json
 
 # ============================================================
 # SECURITY - INFRASTRUCTURE AS CODE
@@ -1213,6 +1223,9 @@ deploy-production:
     - job: verify-images
       artifacts: true
 
+    - job: dast-staging
+      artifacts: false
+
     - job: zap-api-staging
       artifacts: false
 
@@ -1348,10 +1361,31 @@ deploy-production:
 
       echo
       echo "=========================================="
+      echo " DEPLOIEMENT NETWORK POLICIES ET GATEWAY"
+      echo "=========================================="
+
+      helm upgrade --install network-policies helm/network-policies \
+        --namespace "$KUBE_NAMESPACE" \
+        --wait \
+        --timeout 2m
+
+      helm upgrade --install gateway helm/gateway \
+        --namespace "$KUBE_NAMESPACE" \
+        --wait \
+        --timeout 5m
+
+      echo
+      echo "=========================================="
       echo " VERIFICATION DES RELEASES HELM"
       echo "=========================================="
 
       helm list --namespace "$KUBE_NAMESPACE"
+
+      for deployment in auth-service app-service file-service frontend gateway; do
+        kubectl rollout status deployment/"$deployment" \
+          --namespace "$KUBE_NAMESPACE" \
+          --timeout=180s
+      done
 
       echo
       echo "DEPLOIEMENT TERMINE AVEC SUCCES."
