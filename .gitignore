@@ -54,6 +54,7 @@ tests/security/*-results.txt
 *.sqlite
 *.tar
 *.html
+!frontend/index.html
 
 # ==================================================
 # JSON files (except package.json)
