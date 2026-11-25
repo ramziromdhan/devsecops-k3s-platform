@@ -225,8 +225,25 @@ sign-images:
     - |
       set -eu
       umask 077
+      : > verified-images.env
       apk add --no-cache cosign jq
       cosign version
+            echo "========== DIAGNOSTIC COSIGN =========="
+      echo "Pipeline source: ${CI_PIPELINE_SOURCE:-unknown}"
+      echo "Commit ref: ${CI_COMMIT_REF_NAME:-unknown}"
+      echo "Protected ref: ${CI_COMMIT_REF_PROTECTED:-unknown}"
+
+      if [ "${COSIGN_PRIVATE_KEY+x}" = "x" ]; then
+        echo "COSIGN_PRIVATE_KEY: PRESENTE"
+        if [ -f "$COSIGN_PRIVATE_KEY" ]; then
+          echo "Fichier temporaire: EXISTANT"
+          echo "Taille: $(wc -c < "$COSIGN_PRIVATE_KEY") octets"
+        else
+          echo "Fichier temporaire: INTROUVABLE"
+        fi
+      else
+        echo "COSIGN_PRIVATE_KEY: ABSENTE"
+      fi
 
       : "${COSIGN_PRIVATE_KEY:?variable absente}"
       : "${COSIGN_PASSWORD:?variable absente}"
@@ -252,7 +269,6 @@ sign-images:
       [ "$(tr -d ' \r\n' < cosign.pub)" = "$(tr -d ' \r\n' < "$WORK/ci.pub")" ] \
         || { echo "ERREUR : la clé ne correspond pas à cosign.pub"; exit 1; }
       echo "clé lue, correspond à cosign.pub"
-      : > verified-images.env
       for service in auth-service app-service file-service; do
         DIGEST="$(jq -r '."containerimage.digest" // empty' "${service}-metadata.json")"
         printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$' || { echo "ERREUR : digest invalide pour $service"; exit 1; }
