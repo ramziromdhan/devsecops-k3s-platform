@@ -624,7 +624,7 @@ deploy-staging:
 
       STAGING_NODE_IP="$(kubectl get nodes \
         -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
-      : "${STAGING_NODE_IP:?Impossible de déterminer l'adresse IP du nœud}"
+      : "${STAGING_NODE_IP:?Impossible de determiner l adresse IP du noeud}"
 
       STAGING_URL="http://${STAGING_NODE_IP}:30081"
       echo "URL staging calculée."
