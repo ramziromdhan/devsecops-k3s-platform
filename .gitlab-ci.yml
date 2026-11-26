@@ -1069,18 +1069,13 @@ zap-api-staging:
       echo
       echo "========== 2. PREPARATION ZAP =========="
 
-      if [ -e /zap/wrk ] || [ -L /zap/wrk ]; then
-        echo "ERREUR : /zap/wrk existe déjà."
-        ls -ld /zap/wrk
-        exit 1
-      fi
-
-      ln -s "$CI_PROJECT_DIR" /zap/wrk
+      mkdir -p /zap/wrk
 
       test -d /zap/wrk
       test -w /zap/wrk
 
-      echo "Répertoire ZAP prêt."
+      echo "Répertoire ZAP existant et accessible en écriture."
+      ls -ld /zap/wrk
 
       echo
       echo "========== 3. VERIFICATION OPENAPI =========="
