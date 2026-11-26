@@ -1,4 +1,5 @@
 import { ShareConfig, ShareResult } from '../../types/document';
+import { generateUuid } from '../../utils/uuid';
 
 export interface InitiateUploadResult {
   fileId: string;
@@ -34,7 +35,7 @@ export async function mockInitiateUpload(
 ): Promise<InitiateUploadResult> {
   await new Promise((resolve) => setTimeout(resolve, 500));
 
-  const fileId = crypto.randomUUID();
+  const fileId = generateUuid();
   const storageKey = `analyst@docvault.local/${fileId}`;
 
   // Demonstrates S3 presigned URL format as returned by file-service
@@ -97,7 +98,7 @@ export async function mockCreateShareLink(
   const expiresDate = new Date(Date.now() + (config.expiresInHours || 24) * 3600 * 1000);
 
   return {
-    shareId: crypto.randomUUID(),
+    shareId: generateUuid(),
     token,
     recipientEmail: config.recipientEmail,
     expiresAt: expiresDate.toISOString(),
