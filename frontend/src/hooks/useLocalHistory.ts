@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { LocalActivityRecord } from '../types/document';
+import { generateUuid } from '../utils/uuid';
 
 const LOCAL_STORAGE_KEY = 'docvault_local_session_history';
 
@@ -31,7 +32,7 @@ export function useLocalHistory() {
   const addRecord = useCallback((record: Omit<LocalActivityRecord, 'id' | 'timestamp'>) => {
     const newRecord: LocalActivityRecord = {
       ...record,
-      id: crypto.randomUUID(),
+      id: generateUuid(),
       timestamp: new Date().toISOString(),
     };
     setHistory((prev) => [newRecord, ...prev].slice(0, 30)); // retain max 30 records
