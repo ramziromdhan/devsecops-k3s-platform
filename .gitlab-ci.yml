@@ -1041,7 +1041,7 @@ zap-api-staging:
       artifacts: true
 
   variables:
-    ZAP_API_REPORT_DIR: "zap-api-reports"
+    ZAP_API_REPORT_DIR: "$CI_PROJECT_DIR/zap-api-reports"
 
   script:
     - |
@@ -1070,12 +1070,18 @@ zap-api-staging:
       echo "========== 2. PREPARATION ZAP =========="
 
       mkdir -p /zap/wrk
+      mkdir -p "$ZAP_API_REPORT_DIR"
 
       test -d /zap/wrk
       test -w /zap/wrk
+      test -d "$ZAP_API_REPORT_DIR"
+      test -w "$ZAP_API_REPORT_DIR"
 
-      echo "Répertoire ZAP existant et accessible en écriture."
+      echo "Répertoire ZAP accessible."
+      echo "Répertoire des rapports accessible."
+
       ls -ld /zap/wrk
+      ls -ld "$ZAP_API_REPORT_DIR"
 
       echo
       echo "========== 3. VERIFICATION OPENAPI =========="
