@@ -105,7 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               </NavLink>
               <NavLink to="/admin/items" className={navLinkClass} onClick={() => onClose()}>
                 <Database className="w-4 h-4" />
-                <span>Items Audit</span>
+                <span>Activity Logs</span>
               </NavLink>
             </div>
           )}

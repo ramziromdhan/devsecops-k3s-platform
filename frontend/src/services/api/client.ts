@@ -1,19 +1,47 @@
 import { NormalizedApiError } from '../../types/api';
 
+const SESSION_TOKEN_KEY = 'docvault_access_token';
+
 class ApiClient {
   private inMemoryToken: string | null = null;
   private baseUrl: string = import.meta.env.VITE_API_BASE_URL || '';
 
   setToken(token: string | null): void {
     this.inMemoryToken = token;
+    try {
+      if (token) {
+        sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+      } else {
+        sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      }
+    } catch {
+      // Ignore storage errors if sessionStorage is restricted
+    }
   }
 
   getToken(): string | null {
-    return this.inMemoryToken;
+    if (this.inMemoryToken) {
+      return this.inMemoryToken;
+    }
+    try {
+      const stored = sessionStorage.getItem(SESSION_TOKEN_KEY);
+      if (stored) {
+        this.inMemoryToken = stored;
+        return stored;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
   }
 
   clearToken(): void {
     this.inMemoryToken = null;
+    try {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   getBaseUrl(): string {

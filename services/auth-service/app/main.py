@@ -235,6 +235,15 @@ def get_me(current_user: User = Depends(get_current_user)):
             "role": normalize_role(current_user.role)}
 
 
+@app.post("/auth/refresh", response_model=Token)
+def refresh_token(current_user: User = Depends(get_current_user)):
+    token = create_access_token(
+        data={"sub": current_user.email, "role": normalize_role(current_user.role)}
+    )
+    # "bearer" is the OAuth2 token scheme name (RFC 6750), not a password
+    return {"access_token": token, "token_type": "bearer"}  # nosec B105
+
+
 @app.get("/auth/admin/users")
 def admin_list_users(
     limit: int = Query(50, ge=1, le=200),
