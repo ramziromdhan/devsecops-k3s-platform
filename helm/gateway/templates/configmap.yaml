@@ -67,11 +67,17 @@ data:
         }
 
         # /admin/users → page React admin (aucun endpoint backend à ce chemin exact)
+        # /admin/activity-logs → journal d'activité file-service (avant /admin/)
         # /admin/items → navigation navigateur vers React, appels API vers app-service
         # Toutes les autres routes /admin/* → app-service (API)
         location = /admin/users {
             set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
             proxy_pass $fe;
+        }
+        location = /admin/activity-logs {
+            limit_req zone=api burst=10 nodelay;
+            set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
+            proxy_pass $file;
         }
         location = /admin/items {
             limit_req zone=api burst=10 nodelay;

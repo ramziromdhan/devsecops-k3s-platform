@@ -9,7 +9,7 @@ export interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onOpenSidebar, title }) => {
-  const { user, session, renewSession } = useAuth();
+  const { user, session, renewSession, isRenewing } = useAuth();
   const remaining = session?.remainingSeconds ?? 0;
   const isExpiringSoon = remaining <= 120 && remaining > 0;
 
@@ -42,11 +42,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSidebar, title }) => {
             {isExpiringSoon && (
               <button
                 onClick={renewSession}
-                className="hover:text-blue-600 flex items-center gap-0.5 ml-1 text-[10px] uppercase font-sans font-bold underline"
+                disabled={isRenewing}
+                className="hover:text-blue-600 disabled:opacity-60 flex items-center gap-0.5 ml-1 text-[10px] uppercase font-sans font-bold underline"
                 title="Extend session"
               >
-                <RefreshCw className="w-3 h-3" />
-                <span>Extend</span>
+                <RefreshCw className={`w-3 h-3 ${isRenewing ? 'animate-spin' : ''}`} />
+                <span>{isRenewing ? 'Extending...' : 'Extend'}</span>
               </button>
             )}
           </div>

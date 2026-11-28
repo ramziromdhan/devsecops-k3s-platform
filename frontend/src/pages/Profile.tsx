@@ -10,7 +10,7 @@ import { Button } from '../components/common/Button';
 import { formatDateTime, formatSeconds } from '../utils/formatters';
 
 export const Profile: React.FC = () => {
-  const { user, session, renewSession } = useAuth();
+  const { user, session, renewSession, isRenewing } = useAuth();
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in duration-200">
@@ -33,7 +33,7 @@ export const Profile: React.FC = () => {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={renewSession}>
+          <Button variant="outline" size="sm" onClick={renewSession} isLoading={isRenewing}>
             Extend Session
           </Button>
         </div>

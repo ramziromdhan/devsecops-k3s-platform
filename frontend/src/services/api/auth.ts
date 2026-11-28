@@ -57,6 +57,17 @@ export async function getMe(): Promise<BackendUserResponse> {
 }
 
 /**
+ * Renews the currently valid JWT for another 15 minutes.
+ * POST /auth/refresh
+ * Headers: Authorization: Bearer <token>
+ */
+export async function refreshToken(): Promise<TokenResponse> {
+  return apiClient.request<TokenResponse>('/auth/refresh', {
+    method: 'POST',
+  });
+}
+
+/**
  * Lists registered users for administrators.
  * GET /auth/admin/users?limit=...&offset=...
  * Headers: Authorization: Bearer <token> (requires role=admin)

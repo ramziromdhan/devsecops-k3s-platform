@@ -125,6 +125,12 @@ func main() {
 		auth.POST("/upload", h.UploadDirect)
 	}
 
+	// Admin routes (JWT + rôle admin requis).
+	admin := r.Group("/admin", middleware.JWTAuth(cfg.JWTSecret), middleware.RequireAdmin())
+	{
+		admin.GET("/activity-logs", h.GetActivityLogs)
+	}
+
 	// Prometheus metrics.
 	r.GET("/metrics", gin.WrapH(promhttp.Handler()))
 

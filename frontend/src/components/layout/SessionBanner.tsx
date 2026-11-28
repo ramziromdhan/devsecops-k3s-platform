@@ -4,7 +4,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { formatSeconds } from '../../utils/formatters';
 
 export const SessionBanner: React.FC = () => {
-  const { session, warningVisible, renewSession, dismissWarning } = useAuth();
+  const { session, warningVisible, renewSession, isRenewing, dismissWarning } = useAuth();
 
   if (!warningVisible || !session) return null;
 
@@ -21,10 +21,11 @@ export const SessionBanner: React.FC = () => {
       <div className="flex items-center gap-2">
         <button
           onClick={renewSession}
-          className="flex items-center gap-1.5 px-3 py-1 bg-white text-amber-900 font-semibold rounded-md shadow-xs hover:bg-amber-50 transition-colors"
+          disabled={isRenewing}
+          className="flex items-center gap-1.5 px-3 py-1 bg-white text-amber-900 font-semibold rounded-md shadow-xs hover:bg-amber-50 disabled:opacity-60 transition-colors"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Renew Session</span>
+          <RefreshCw className={`w-3.5 h-3.5 ${isRenewing ? 'animate-spin' : ''}`} />
+          <span>{isRenewing ? 'Renewing...' : 'Renew Session'}</span>
         </button>
         <button
           onClick={dismissWarning}
