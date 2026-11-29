@@ -230,8 +230,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
       setWarningVisible(remainingSeconds <= 60);
     } catch (err: any) {
-      // Sur 401, ApiClient déclenche déjà docvault:unauthorized → logout().
-      // Sur erreur réseau ou autre, on ne simule jamais de prolongation et on informe l'utilisateur.
+      // On 401, ApiClient already triggers docvault:unauthorized -> logout().
+      // On network or other errors, never simulate extension and inform the user.
       if (err?.status !== 401) {
         showToast(
           'error',

@@ -1,60 +1,60 @@
-# Conception RBAC (DocVault)
+# RBAC Design (DocVault)
 
-Statut : implémenté sur `main`.
+Status: implemented on `main`.
 
-## 1. Décisions
+## 1. Design Decisions
 
-| # | Décision | Raison |
+| # | Decision | Rationale |
 |---|---|---|
-| 1 | Deux rôles, `user` et `admin`. La base `auth-db` fait foi | Les routes d'administration d'`auth-service` lisent le rôle en base : désactiver un compte y est immédiat |
-| 2 | Inscription : rôle `user` imposé côté serveur. Un champ `role` envoyé est ignoré, compté et journalisé | Le client ne choisit jamais son rôle |
-| 3 | Jeton : `sub`, `exp`, `role`. `app-service` ne consulte pas `auth-service` | Pas de dépendance synchrone entre services |
-| 4 | Rôle absent, inconnu ou non textuel : `user`. Seule la chaîne exacte `admin` donne les droits | Échec fermé |
-| 5 | Promotion par SQL manuel uniquement, sans variable `ADMIN_EMAIL` | L'e-mail n'est pas vérifié : le premier inscrit avec cette adresse deviendrait administrateur |
-| 6 | Compte désactivé : refusé à la connexion et par `get_current_user`, avec le même message qu'un mauvais mot de passe | L'état du compte n'est pas révélé |
-| 7 | PATCH de statut : auto-modification interdite, verrou `FOR UPDATE` sur les administrateurs actifs | Deux administrateurs ne peuvent pas se désactiver mutuellement en parallèle |
-| 8 | Durée du jeton : 15 minutes | Réduit la fenêtre des limites 1 et 2 |
-| 9 | Migration idempotente au démarrage (`ADD COLUMN IF NOT EXISTS`, contrainte `CHECK`, verrou consultatif) | `create_all()` ne modifie pas une table existante |
+| 1 | Two roles, `user` and `admin`. `auth-db` is the source of truth | `auth-service` admin routes read the role from the database: account deactivation is immediate there |
+| 2 | Registration: `user` role enforced server-side. Any submitted `role` field is ignored, counted, and logged | Clients never choose their own role |
+| 3 | Token claims: `sub`, `exp`, `role`. `app-service` does not query `auth-service` | Avoids synchronous inter-service coupling |
+| 4 | Missing, unknown, or non-string role: `user`. Only the exact string `admin` grants privileges | Fail-closed design |
+| 5 | Manual SQL promotion only, without an `ADMIN_EMAIL` variable | Email is not verified at signup: the first user registering with that address would otherwise become admin |
+| 6 | Disabled account: rejected at login and by `get_current_user`, with the same error message as an invalid password | Account status is not disclosed |
+| 7 | Status PATCH: self-modification forbidden, `FOR UPDATE` lock on active administrators | Two administrators cannot deactivate each other concurrently |
+| 8 | Token lifetime: 15 minutes | Limits the exposure window of limitations 1 and 2 |
+| 9 | Idempotent startup migration (`ADD COLUMN IF NOT EXISTS`, `CHECK` constraint, advisory lock) | `create_all()` does not alter an existing table |
 
 ## 2. Routes
 
-| Route | Service | Rôle requis | Source du rôle | Refus |
+| Route | Service | Required Role | Role Source | Rejection |
 |---|---|---|---|---|
-| POST /auth/register | auth | aucun | imposé `user` | 400 |
-| POST /auth/token | auth | aucun | base | 401 (identifiants ou compte désactivé) |
-| GET /auth/me | auth | connecté | base | 401 |
-| GET /auth/admin/users | auth | admin | base | 401, 403 |
-| PATCH /auth/admin/users/{id}/status | auth | admin | base | 400 (soi-même), 403, 404, 409, 422 |
-| GET /admin/items | app | admin | jeton | 401, 403 |
-| /items | app | connecté | non utilisé | 401, 404 (objet d'autrui) |
+| POST /auth/register | auth | none | enforced `user` | 400 |
+| POST /auth/token | auth | none | database | 401 (credentials or disabled account) |
+| GET /auth/me | auth | authenticated | database | 401 |
+| GET /auth/admin/users | auth | admin | database | 401, 403 |
+| PATCH /auth/admin/users/{id}/status | auth | admin | database | 400 (self), 403, 404, 409, 422 |
+| GET /admin/items | app | admin | token | 401, 403 |
+| /items | app | authenticated | unused | 401, 404 (other user's item) |
 
-## 3. Journal et métriques
+## 3. Audit Logs and Metrics
 
-Événements JSON : `register_role_ignored`, `authz_denied`, `login_failed` (raison), `admin_status_refused`, `admin_status_changed`, `admin_items_listed`. Aucun e-mail, mot de passe ni jeton.
-Métriques : `auth_authz_denied_total{reason}`, `auth_login_failed_total{reason}`, `auth_register_role_attempt_total`, `app_authz_denied_total{reason}`.
+JSON events: `register_role_ignored`, `authz_denied`, `login_failed` (reason), `admin_status_refused`, `admin_status_changed`, `admin_items_listed`. No email, password, or token is logged.
+Metrics: `auth_authz_denied_total{reason}`, `auth_login_failed_total{reason}`, `auth_register_role_attempt_total`, `app_authz_denied_total{reason}`.
 
-## 4. Menaces couvertes
+## 4. Threats Covered
 
-| Menace (STRIDE) | Contrôle | Preuve |
+| Threat (STRIDE) | Control | Evidence |
 |---|---|---|
-| Élévation de privilège : rôle choisi à l'inscription | Rôle imposé, champ ignoré | smoke : « role=admin ignoré » |
-| Usurpation : jeton falsifié, expiré, `alg: none` | Algorithme figé, `exp` et `sub` obligatoires | tests unitaires |
-| Élévation : jeton `admin` forgé avec le secret | Routes `auth-service` : rôle relu en base | smoke : « jeton forgé refusé » |
-| Répudiation | Journal d'audit des actions d'administration | événements ci-dessus |
-| Divulgation : état d'un compte | Message de connexion identique | smoke |
+| Elevation of Privilege: role chosen at signup | Role enforced, field ignored | smoke: "role=admin ignored" |
+| Spoofing: forged, expired, or `alg: none` token | Pinned algorithm, `exp` and `sub` required | unit tests |
+| Elevation of Privilege: forged `admin` token signed with secret | `auth-service` routes: role re-read from database | smoke: "forged token rejected" |
+| Repudiation | Audit log of administrative actions | events listed above |
+| Information Disclosure: account status | Identical login error message | smoke |
 
-OWASP : A01 contrôle d'accès, A07 authentification, A09 journalisation (numéros identiques dans les éditions 2021 et 2025 d'après ma connaissance : à confirmer sur owasp.org).
+OWASP mapping: A01 Broken Access Control, A07 Identification and Authentication Failures, A09 Security Logging and Monitoring Failures.
 
-## 5. Limites connues
+## 5. Known Limitations
 
-1. Un JWT déjà émis reste utilisable jusqu'à son expiration (15 minutes), même après désactivation du compte, car `app-service` ne valide que le jeton.
-2. Idem pour une rétrogradation : `/admin/items` accepte le rôle copié dans le jeton jusqu'à son expiration.
-3. Le secret HS256 est partagé entre services : tout service qui le possède peut signer un jeton `admin`, accepté par `app-service`. Alternative : RS256, où seul `auth-service` détient la clé privée.
-4. La migration s'exécute avec l'utilisateur applicatif de la base ; en production, un compte de migration distinct serait préférable.
-5. L'e-mail n'est pas vérifié à l'inscription.
-6. Le journal d'audit n'est pas protégé contre une modification par quelqu'un qui a accès aux logs.
-7. La branche « dernier administrateur » (409) n'est pas atteignable par l'API, car l'auto-modification est interdite ; elle sert de garde-fou.
+1. An already issued JWT remains valid until expiration (15 minutes), even after account deactivation, because `app-service` only validates the token.
+2. Same for role demotion: `/admin/items` accepts the role embedded in the token until expiration.
+3. The HS256 secret is shared across services: any service holding it can technically sign an `admin` token accepted by `app-service`. Alternative: RS256, where only `auth-service` holds the private key.
+4. Startup migration runs under the application database user; in production, a dedicated migration account would be preferable.
+5. Email addresses are not verified at registration.
+6. Audit logs are not tamper-protected against modification by someone with log access.
+7. The "last administrator" branch (409) is not reachable through the API because self-modification is forbidden; it acts as a safeguard.
 
 ## 6. Tests
 
-`tests/rbac/test_roles.py` (unitaire, sans base, lancé par la CI) et `tests/rbac/auth-smoke.sh` (PostgreSQL jetable : migration d'une ancienne table, course entre deux administrateurs, jeton forgé).
+`tests/rbac/test_roles.py` (unit test, no database, run by CI) and `tests/rbac/auth-smoke.sh` (ephemeral PostgreSQL: legacy table migration, concurrent race between two admins, forged token).

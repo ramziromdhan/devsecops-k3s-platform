@@ -5,7 +5,7 @@ metadata:
   annotations:
     policies.kyverno.io/title: Verify Image Signature
     policies.kyverno.io/description: >
-      Vérifie la signature Cosign des images du registre du projet.
+      Verifies the Cosign signature of images in the project registry.
 spec:
   validationFailureAction: Enforce
   background: false

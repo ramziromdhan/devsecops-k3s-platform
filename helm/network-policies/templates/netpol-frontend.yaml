@@ -16,4 +16,4 @@ spec:
               app: gateway
       ports:
         - port: 8080
-  egress: []                      # Serveur statique pur : aucune connexion sortante requise
+  egress: []                      # Static server only: no outbound connections required

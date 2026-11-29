@@ -1,9 +1,9 @@
-# Règles Falco personnalisées
-# Copie versionnée des règles configurées dans Helm (ConfigMap falco-rules)
-# ConfigMap Falco : namespace falco ; règles applicables selon leurs conditions
+# Custom Falco rules
+# Versioned copy of rules configured in Helm (ConfigMap falco-rules)
+# Falco ConfigMap: namespace falco; rules apply according to their conditions
 
 - rule: Shell Spawned in Container
-  desc: Détecte l'exécution d'un shell dans un conteneur
+  desc: Detects shell execution inside a container
   condition: >
     spawned_process and container
     and proc.name in (shell_binaries)
@@ -16,7 +16,7 @@
   tags: [container, shell, intrusion, mitre_execution]
 
 - rule: Read Sensitive File in Container
-  desc: Lecture de fichiers sensibles dans un conteneur
+  desc: Reads sensitive files inside a container
   condition: >
     open_read and container
     and fd.name in (/etc/passwd, /etc/shadow, /etc/sudoers)
@@ -27,7 +27,7 @@
   tags: [container, file, sensitive]
 
 - rule: Unexpected Outbound Network Connection
-  desc: Connexion sortante depuis un conteneur vers un port non standard
+  desc: Outbound connection from a container to a non-standard port
   condition: >
     outbound and container
     and not fd.rport in (80, 443, 8080, 8443, 5432, 6379)
@@ -40,7 +40,7 @@
   tags: [network, container, suspicious]
 
 - rule: Write to /tmp in Container
-  desc: Écriture dans /tmp depuis un conteneur de production
+  desc: Writes to /tmp from a production container
   condition: >
     open_write and container
     and fd.directory = /tmp

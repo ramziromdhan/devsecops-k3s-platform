@@ -20,10 +20,10 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "Taux élevé d'échecs d'authentification"
+            summary: "High authentication failure rate"
             description: >
-              Plus de 0.5 req/s avec 401 sur /auth/token
-              depuis 2 minutes — possible attaque brute force.
+              More than 0.5 req/s with 401 responses on /auth/token
+              for 2 minutes — possible brute-force attack.
 
         - alert: PodCrashLooping
           expr: |
@@ -34,8 +34,8 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Pod en CrashLoopBackOff dans devsecops-prod"
-            description: "{{ $labels.pod }} redémarre anormalement."
+            summary: "Pod in CrashLoopBackOff in devsecops-prod"
+            description: "{{ $labels.pod }} is restarting abnormally."
 
         - alert: ServiceDown
           expr: |
@@ -44,5 +44,5 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Service down : {{ $labels.job }}"
-            description: "{{ $labels.job }} ne répond plus."
+            summary: "Service unavailable: {{ $labels.job }}"
+            description: "{{ $labels.job }} is no longer responding."

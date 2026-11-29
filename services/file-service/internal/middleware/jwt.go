@@ -46,7 +46,7 @@ func JWTAuth(secret string) gin.HandlerFunc {
 			return
 		}
 
-		// Fail-closed: seule la chaîne exacte "admin" accorde le rôle administrateur.
+		// Fail-closed: only the exact string "admin" grants the administrator role.
 		role := "user"
 		if rawRole, exists := claims["role"].(string); exists && rawRole == "admin" {
 			role = "admin"
@@ -58,7 +58,7 @@ func JWTAuth(secret string) gin.HandlerFunc {
 	}
 }
 
-// RequireAdmin restreint l'accès aux utilisateurs authentifiés ayant le rôle "admin".
+// RequireAdmin restricts access to authenticated users with the "admin" role.
 func RequireAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, exists := c.Get("role")

@@ -92,13 +92,13 @@ trivy-deps:
     policy: pull-push
     when: always
   script:
-    # Rapport backend
+    # Backend report
     - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --format json --output trivy-deps-report.json --exit-code 0 services/
 
     # Blocage backend
     - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 services/
 
-    # Rapport frontend
+    # Frontend report
     - trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" --timeout 20m fs --scanners vuln --format json --output trivy-frontend-deps-report.json --exit-code 0 frontend/
 
     # Blocage frontend
@@ -149,14 +149,14 @@ buildkit-images:
       echo "========== VERIFICATION REGISTRY =========="
 
       if [ -z "${CI_REGISTRY:-}" ] || [ -z "${CI_REGISTRY_IMAGE:-}" ]; then
-        echo "ERREUR : variables GitLab Container Registry absentes."
+        echo "ERROR: GitLab Container Registry variables are missing."
         exit 1
       fi
 
       echo "Registry : $CI_REGISTRY"
       echo "Repository : $CI_REGISTRY_IMAGE"
 
-      echo "========== AUTHENTIFICATION REGISTRY =========="
+      echo "========== REGISTRY AUTHENTICATION =========="
 
       export DOCKER_CONFIG="$CI_PROJECT_DIR/.docker"
       mkdir -p "$DOCKER_CONFIG"
@@ -171,7 +171,7 @@ buildkit-images:
 
       trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
-      echo "Authentification configuree."
+      echo "Authentication configured."
 
       echo "========== BUILD AUTH SERVICE =========="
 
@@ -209,7 +209,7 @@ buildkit-images:
         --metadata-file frontend-metadata.json \
         --output "type=image,name=${CI_REGISTRY_IMAGE}/frontend:${CI_COMMIT_SHA},push=true"
 
-      echo "========== METADONNEES DES IMAGES =========="
+      echo "========== IMAGE METADATA =========="
 
       for file in \
         auth-service-metadata.json \
@@ -258,9 +258,9 @@ scan-images:
     - |
       set -eu
 
-      : "${CI_REGISTRY:?CI_REGISTRY manquant}"
-      : "${CI_REGISTRY_USER:?CI_REGISTRY_USER manquant}"
-      : "${CI_REGISTRY_PASSWORD:?CI_REGISTRY_PASSWORD manquant}"
+      : "${CI_REGISTRY:?CI_REGISTRY is missing}"
+      : "${CI_REGISTRY_USER:?CI_REGISTRY_USER is missing}"
+      : "${CI_REGISTRY_PASSWORD:?CI_REGISTRY_PASSWORD is missing}"
 
       export TRIVY_USERNAME="$CI_REGISTRY_USER"
       export TRIVY_PASSWORD="$CI_REGISTRY_PASSWORD"
@@ -272,7 +272,7 @@ scan-images:
 
         META="${SERVICE}-metadata.json"
         test -s "$META" || {
-          echo "ERREUR : fichier metadata absent : $META"
+          echo "ERROR: metadata file is missing: $META"
           SCAN_FAILED=1
           continue
         }
@@ -280,15 +280,15 @@ scan-images:
         DIGEST="$(sed -n 's/.*"containerimage.digest"[[:space:]]*:[[:space:]]*"\(sha256:[a-f0-9]\{64\}\)".*/\1/p' "$META" | head -n 1)"
 
         if ! printf '%s\n' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
-          echo "ERREUR : digest invalide pour $SERVICE"
+          echo "ERROR: invalid digest for $SERVICE"
           SCAN_FAILED=1
           continue
         fi
 
         IMAGE="${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
-        echo "Image analysée : ${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
+        echo "Analyzing image: ${CI_REGISTRY_IMAGE}/${SERVICE}@${DIGEST}"
 
-        echo "--- Génération du rapport JSON ---"
+        echo "--- Generating JSON report ---"
         if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" \
           --timeout 20m image \
           --scanners vuln \
@@ -296,12 +296,12 @@ scan-images:
           --output "trivy-${SERVICE}-image-report.json" \
           --exit-code 0 \
           "$IMAGE"; then
-          echo "ERREUR : analyse impossible pour $SERVICE"
+          echo "ERROR: unable to scan $SERVICE"
           SCAN_FAILED=1
           continue
         fi
 
-        echo "--- Contrôle HIGH / CRITICAL non corrigées ---"
+        echo "--- Checking for unfixed HIGH / CRITICAL vulnerabilities ---"
         if ! trivy --cache-dir "$CI_PROJECT_DIR/.trivycache" \
           --timeout 20m image \
           --scanners vuln \
@@ -309,7 +309,7 @@ scan-images:
           --ignore-unfixed \
           --exit-code 1 \
           "$IMAGE"; then
-          echo "ALERTE : vulnérabilités HIGH/CRITICAL détectées dans $SERVICE"
+          echo "ALERT: HIGH/CRITICAL vulnerabilities detected in $SERVICE"
           SCAN_FAILED=1
         fi
       done
@@ -330,7 +330,7 @@ scan-images:
     - when: never
 
 # ==========================================
-# SIGNATURE ET VERIFICATION COSIGN
+# COSIGN SIGNING AND VERIFICATION
 # ==========================================
 
 sign-images:
@@ -358,24 +358,24 @@ sign-images:
       echo "Protected ref: ${CI_COMMIT_REF_PROTECTED:-unknown}"
 
       if [ "${COSIGN_PRIVATE_KEY+x}" = "x" ]; then
-        echo "COSIGN_PRIVATE_KEY: PRESENTE"
+        echo "COSIGN_PRIVATE_KEY: PRESENT"
         if [ -f "$COSIGN_PRIVATE_KEY" ]; then
-          echo "Fichier temporaire: EXISTANT"
-          echo "Taille: $(wc -c < "$COSIGN_PRIVATE_KEY") octets"
+          echo "Temporary file: EXISTS"
+          echo "Size: $(wc -c < "$COSIGN_PRIVATE_KEY") bytes"
         else
-          echo "Fichier temporaire: INTROUVABLE"
+          echo "Temporary file: NOT FOUND"
         fi
       else
-        echo "COSIGN_PRIVATE_KEY: ABSENTE"
+        echo "COSIGN_PRIVATE_KEY: MISSING"
       fi
 
       if [ "${COSIGN_PRIVATE_KEY+x}" = "x" ]; then
-        echo "COSIGN_PRIVATE_KEY : PRESENTE"
+        echo "COSIGN_PRIVATE_KEY: PRESENT"
       else
-        echo "COSIGN_PRIVATE_KEY : ABSENTE"
+        echo "COSIGN_PRIVATE_KEY: MISSING"
       fi
-      : "${COSIGN_PRIVATE_KEY:?variable absente}"
-      : "${COSIGN_PASSWORD:?variable absente}"
+      : "${COSIGN_PRIVATE_KEY:?variable is missing}"
+      : "${COSIGN_PASSWORD:?variable is missing}"
       : "${CI_REGISTRY:?}" "${CI_REGISTRY_IMAGE:?}" "${CI_REGISTRY_USER:?}" "${CI_REGISTRY_PASSWORD:?}"
 
       WORK="$(mktemp -d)"
@@ -385,26 +385,26 @@ sign-images:
       AUTH="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')"
       printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
 
-      # Clé : PEM direct, ou PEM encodé en base64 (cas actuel). Aucun contenu n'est affiché.
+      # Key: direct PEM or base64-encoded PEM (current format). No key content is displayed.
       KEY="$WORK/cosign.key"
       if [ "$(head -c 10 "$COSIGN_PRIVATE_KEY")" = "-----BEGIN" ]; then
-        cp "$COSIGN_PRIVATE_KEY" "$KEY"; echo "format de la clé : PEM"
+        cp "$COSIGN_PRIVATE_KEY" "$KEY"; echo "Key format: PEM"
       else
-        base64 -d "$COSIGN_PRIVATE_KEY" > "$KEY" 2>/dev/null || { echo "ERREUR : clé ni PEM ni base64"; exit 1; }
-        [ "$(head -c 10 "$KEY")" = "-----BEGIN" ] || { echo "ERREUR : le décodage ne donne pas un PEM"; exit 1; }
-        echo "format de la clé : base64 décodé"
+        base64 -d "$COSIGN_PRIVATE_KEY" > "$KEY" 2>/dev/null || { echo "ERROR: key is neither PEM nor base64"; exit 1; }
+        [ "$(head -c 10 "$KEY")" = "-----BEGIN" ] || { echo "ERROR: decoded content is not PEM"; exit 1; }
+        echo "Key format: decoded base64"
       fi
       cosign public-key --key "$KEY" > "$WORK/ci.pub"
       [ "$(tr -d ' \r\n' < cosign.pub)" = "$(tr -d ' \r\n' < "$WORK/ci.pub")" ] \
-        || { echo "ERREUR : la clé ne correspond pas à cosign.pub"; exit 1; }
-      echo "clé lue, correspond à cosign.pub"
+        || { echo "ERROR: key does not match cosign.pub"; exit 1; }
+      echo "Key read; matches cosign.pub"
       for service in auth-service app-service file-service frontend; do
         DIGEST="$(jq -r '."containerimage.digest" // empty' "${service}-metadata.json")"
-        printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$' || { echo "ERREUR : digest invalide pour $service"; exit 1; }
+        printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$' || { echo "ERROR: invalid digest for $service"; exit 1; }
         IMAGE="${CI_REGISTRY_IMAGE}/${service}@${DIGEST}"
         cosign sign --key "$KEY" --yes --tlog-upload=false --use-signing-config=false --new-bundle-format=false "$IMAGE"
 
-        echo "SUCCÈS : $service signé"
+        echo "SUCCESS: $service signed"
         case "$service" in
           auth-service)
             printf 'AUTH_SERVICE_DIGEST=%s\n' "$DIGEST" >> signed-images.env
@@ -435,7 +435,7 @@ sign-images:
     - when: never
 
 # ==========================================
-# VERIFICATION DES SIGNATURES COSIGN
+# VERIFY COSIGN SIGNATURES
 # ==========================================
 
 verify-images:
@@ -504,20 +504,20 @@ verify-images:
 
         printf '%s' "$DIGEST" |
           grep -Eq '^sha256:[a-f0-9]{64}$' || {
-            echo "ERREUR : digest invalide pour $service"
+            echo "ERROR: invalid digest for $service"
             exit 1
           }
 
         IMAGE="${CI_REGISTRY_IMAGE}/${service}@${DIGEST}"
 
-        echo "Vérification : $service"
+        echo "Verifying: $service"
 
         cosign verify \
           --key cosign.pub \
           --insecure-ignore-tlog \
           "$IMAGE" >/dev/null
 
-        echo "SUCCÈS : signature valide pour $service"
+        echo "SUCCESS: valid signature for $service"
 
       done
 
@@ -526,7 +526,7 @@ verify-images:
       printf 'FILE_SERVICE_DIGEST=%s\n' "$FILE_SERVICE_DIGEST" >> verified-images.env
       printf 'FRONTEND_SERVICE_DIGEST=%s\n' "$FRONTEND_SERVICE_DIGEST" >> verified-images.env
 
-      echo "VERIFICATION DES QUATRE IMAGES : VALIDEE"
+      echo "FOUR IMAGES VERIFIED: VALID"
 
   artifacts:
     reports:
@@ -543,7 +543,7 @@ verify-images:
   allow_failure: false
 
 # ==========================================
-# DEPLOIEMENT KUBERNETES - PRODUCTION
+# KUBERNETES PRODUCTION DEPLOYMENT
 # ==========================================
 
 
@@ -569,39 +569,39 @@ deploy-staging:
 
       echo "========== 1. VERIFICATION =========="
 
-      : "${KUBECONFIG:?KUBECONFIG absent}"
-      : "${KUBE_CONTEXT:?KUBE_CONTEXT absent}"
-      : "${STAGING_ENV_FILE:?STAGING_ENV_FILE absent}"
-      : "${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE absente}"
+      : "${KUBECONFIG:?KUBECONFIG is missing}"
+      : "${KUBE_CONTEXT:?KUBE_CONTEXT is missing}"
+      : "${STAGING_ENV_FILE:?STAGING_ENV_FILE is missing}"
+      : "${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE is missing}"
 
       test -f "$STAGING_ENV_FILE" || {
-        echo "Fichier STAGING_ENV_FILE introuvable"
+        echo "STAGING_ENV_FILE not found"
         exit 1
       }
 
       test -s "$STAGING_ENV_FILE" || {
-        echo "Fichier STAGING_ENV_FILE vide"
+        echo "STAGING_ENV_FILE is empty"
         exit 1
       }
 
       . "$STAGING_ENV_FILE"
 
-      : "${MINIO_PUBLIC_ENDPOINT:?MINIO_PUBLIC_ENDPOINT absente de STAGING_ENV_FILE}"
+      : "${MINIO_PUBLIC_ENDPOINT:?MINIO_PUBLIC_ENDPOINT is missing from STAGING_ENV_FILE}"
       case "$MINIO_PUBLIC_ENDPOINT" in
         http://*|https://*) ;;
-        *) echo "MINIO_PUBLIC_ENDPOINT doit commencer par http:// ou https://"; exit 1 ;;
+        *) echo "MINIO_PUBLIC_ENDPOINT must start with http:// or https://"; exit 1 ;;
       esac
 
-      : "${JWT_SECRET_KEY:?JWT_SECRET_KEY absente}"
-      : "${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD absente}"
-      : "${APP_DB_PASSWORD:?APP_DB_PASSWORD absente}"
-      : "${MINIO_ROOT_USER:?MINIO_ROOT_USER absent}"
-      : "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD absente}"
+      : "${JWT_SECRET_KEY:?JWT_SECRET_KEY is missing}"
+      : "${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD is missing}"
+      : "${APP_DB_PASSWORD:?APP_DB_PASSWORD is missing}"
+      : "${MINIO_ROOT_USER:?MINIO_ROOT_USER is missing}"
+      : "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is missing}"
 
-      : "${AUTH_SERVICE_DIGEST:?Digest auth-service absent}"
-      : "${APP_SERVICE_DIGEST:?Digest app-service absent}"
-      : "${FILE_SERVICE_DIGEST:?Digest file-service absent}"
-      : "${FRONTEND_SERVICE_DIGEST:?Digest frontend absent}"
+      : "${AUTH_SERVICE_DIGEST:?auth-service digest is missing}"
+      : "${APP_SERVICE_DIGEST:?app-service digest is missing}"
+      : "${FILE_SERVICE_DIGEST:?file-service digest is missing}"
+      : "${FRONTEND_SERVICE_DIGEST:?frontend digest is missing}"
 
       for digest in \
         "$AUTH_SERVICE_DIGEST" \
@@ -610,24 +610,24 @@ deploy-staging:
         "$FRONTEND_SERVICE_DIGEST"; do
         printf '%s' "$digest" |
           grep -Eq '^sha256:[a-f0-9]{64}$' || {
-            echo "Digest invalide"
+            echo "Invalid digest"
             exit 1
           }
       done
 
-      echo "Variables et digests valides."
+      echo "Variables and digests are valid."
 
       echo
-      echo "========== 2. CONNEXION KUBERNETES =========="
+      echo "========== 2. KUBERNETES CONNECTION =========="
 
       kubectl config use-context "$KUBE_CONTEXT"
 
       STAGING_NODE_IP="$(kubectl get nodes \
         -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
-      : "${STAGING_NODE_IP:?Impossible de determiner l adresse IP du noeud}"
+      : "${STAGING_NODE_IP:?Unable to determine the node IP address}"
 
       STAGING_URL="http://${STAGING_NODE_IP}:30081"
-      echo "URL staging calculée."
+      echo "Staging URL calculated."
 
       kubectl create namespace "$KUBE_NAMESPACE" \
         --dry-run=client -o yaml | kubectl apply -f -
@@ -647,7 +647,7 @@ deploy-staging:
         kubectl apply --namespace "$KUBE_NAMESPACE" -f -
 
       echo
-      echo "========== 4. CREATION DES SECRETS =========="
+      echo "========== 4. CREATING SECRETS =========="
 
       AUTH_DATABASE_URL="postgresql://authuser:${AUTH_DB_PASSWORD}@auth-db:5432/authdb"
       APP_DATABASE_URL="postgresql://appuser:${APP_DB_PASSWORD}@app-db:5432/appdb"
@@ -688,10 +688,10 @@ deploy-staging:
         --from-literal=MINIO_BUCKET=uploads \
         --dry-run=client -o yaml | kubectl apply -f -
 
-      echo "Les cinq Secrets Kubernetes sont créés ou actualisés."
+      echo "The five Kubernetes Secrets have been created or updated."
 
       echo
-      echo "========== 5. DEPLOIEMENT POSTGRESQL =========="
+      echo "========== 5. DEPLOYING POSTGRESQL =========="
 
       helm upgrade --install auth-db helm/auth-db \
         --namespace "$KUBE_NAMESPACE" \
@@ -702,7 +702,7 @@ deploy-staging:
         --wait --timeout 5m
 
       echo
-      echo "========== 6. DEPLOIEMENT MINIO =========="
+      echo "========== 6. DEPLOYING MINIO =========="
 
       helm upgrade --install minio helm/minio \
         --namespace "$KUBE_NAMESPACE" \
@@ -723,7 +723,7 @@ deploy-staging:
         --wait --timeout 2m
 
       echo
-      echo "========== 8. DEPLOIEMENT AUTH-SERVICE =========="
+      echo "========== 8. DEPLOYING AUTH-SERVICE =========="
 
       helm upgrade --install auth-service helm/auth-service \
         --namespace "$KUBE_NAMESPACE" \
@@ -733,7 +733,7 @@ deploy-staging:
         --wait --timeout 5m
 
       echo
-      echo "========== 9. DEPLOIEMENT APP-SERVICE =========="
+      echo "========== 9. DEPLOYING APP-SERVICE =========="
 
       helm upgrade --install app-service helm/app-service \
         --namespace "$KUBE_NAMESPACE" \
@@ -743,7 +743,7 @@ deploy-staging:
         --wait --timeout 5m
 
       echo
-      echo "========== 10. DEPLOIEMENT FILE-SERVICE =========="
+      echo "========== 10. DEPLOYING FILE-SERVICE =========="
 
       helm upgrade --install file-service helm/file-service \
         --namespace "$KUBE_NAMESPACE" \
@@ -752,7 +752,7 @@ deploy-staging:
         --set-string image.pullPolicy=Always \
         --wait --timeout 5m
 
-      echo "Rechargement de la configuration file-service..."
+      echo "Reloading file-service configuration..."
       kubectl rollout restart deployment/file-service \
         --namespace "$KUBE_NAMESPACE"
       kubectl rollout status deployment/file-service \
@@ -760,7 +760,7 @@ deploy-staging:
         --timeout=180s
 
       echo
-      echo "========== 11. DEPLOIEMENT FRONTEND =========="
+      echo "========== 11. DEPLOYING FRONTEND =========="
 
       helm upgrade --install frontend helm/frontend \
         --namespace "$KUBE_NAMESPACE" \
@@ -770,7 +770,7 @@ deploy-staging:
         --wait --timeout 5m
 
       echo
-      echo "========== 12. DEPLOIEMENT GATEWAY =========="
+      echo "========== 12. DEPLOYING GATEWAY =========="
 
       helm upgrade --install gateway helm/gateway \
         --namespace "$KUBE_NAMESPACE" \
@@ -779,7 +779,7 @@ deploy-staging:
         --wait --timeout 5m
 
       echo
-      echo "========== 13. VERIFICATION FINALE =========="
+      echo "========== 13. FINAL VERIFICATION =========="
 
       kubectl get pods -n "$KUBE_NAMESPACE"
       kubectl get services -n "$KUBE_NAMESPACE"
@@ -794,14 +794,14 @@ deploy-staging:
           --timeout=180s
       done
 
-      echo "DEPLOIEMENT STAGING TERMINE."
+      echo "STAGING DEPLOYMENT COMPLETED."
 
       echo
-      echo "========== URL STAGING POUR DAST =========="
+      echo "========== STAGING URL FOR DAST =========="
 
       printf 'STAGING_URL=%s\n' "$STAGING_URL" > staging.env
 
-      echo "URL staging générée."
+      echo "Staging URL generated."
 
   artifacts:
     reports:
@@ -843,18 +843,18 @@ generate-openapi:
       test -f services/auth-service/requirements.txt
       test -f services/app-service/requirements.txt
 
-      echo "STAGING_URL disponible."
-      echo "Générateur OpenAPI présent."
+      echo "STAGING_URL is available."
+      echo "OpenAPI generator is present."
 
       echo
-      echo "========== 2. INSTALLATION DES DEPENDANCES =========="
+      echo "========== 2. INSTALLING DEPENDENCIES =========="
 
       python -m pip install --no-cache-dir \
         -r services/auth-service/requirements.txt \
         -r services/app-service/requirements.txt
 
       echo
-      echo "========== 3. GENERATION OPENAPI =========="
+      echo "========== 3. GENERATING OPENAPI =========="
 
       export PYTHONPATH="$CI_PROJECT_DIR/services/auth-service:$CI_PROJECT_DIR/services/app-service${PYTHONPATH:+:$PYTHONPATH}"
 
@@ -897,7 +897,7 @@ generate-openapi:
           raise SystemExit("ERREUR : aucune opération HTTP")
       PY
 
-      echo "OPENAPI : VALIDÉE"
+      echo "OPENAPI: VALIDATED"
 
   artifacts:
     when: always
@@ -931,9 +931,9 @@ dast-staging:
 
       echo "========== 1. VERIFICATION =========="
 
-      : "${STAGING_URL:?STAGING_URL absente}"
-      : "${CI_TEST_USER:?CI_TEST_USER absent}"
-      : "${CI_TEST_PASS:?CI_TEST_PASS absent}"
+      : "${STAGING_URL:?STAGING_URL is missing}"
+      : "${CI_TEST_USER:?CI_TEST_USER is missing}"
+      : "${CI_TEST_PASS:?CI_TEST_PASS is missing}"
 
       export TEST_USER="$CI_TEST_USER"
       export TEST_PASS="$CI_TEST_PASS"
@@ -941,11 +941,11 @@ dast-staging:
       test -f "$CI_PROJECT_DIR/tests/security/zap-auth-hook.py"
       mkdir -p "$ZAP_REPORT_DIR" /zap/wrk
 
-      echo "========== 2. PROVISIONNEMENT COMPTE DAST =========="
+      echo "========== 2. DAST ACCOUNT PROVISIONING =========="
 
       python3 "$CI_PROJECT_DIR/tests/security/provision-dast-user.py"
 
-      echo "========== 3. SCAN ZAP COMPLET AUTHENTIFIE =========="
+      echo "========== 3. FULL AUTHENTICATED ZAP SCAN =========="
 
       ZAP_STATUS=0
 
@@ -970,12 +970,12 @@ dast-staging:
       tail -n 40 "$ZAP_REPORT_DIR/zap.log" || true
 
       test -s "$ZAP_REPORT_DIR/report.json" || {
-        echo "ERREUR : rapport JSON absent ou vide."
+        echo "ERROR: JSON report is missing or empty."
         exit 1
       }
 
       test -s "$ZAP_REPORT_DIR/report.html" || {
-        echo "ERREUR : rapport HTML absent ou vide."
+        echo "ERROR: HTML report is missing or empty."
         exit 1
       }
 
@@ -984,23 +984,23 @@ dast-staging:
 
       case "$ZAP_STATUS" in
         0)
-          echo "ZAP FULL : scan terminé."
+          echo "ZAP FULL: scan complete."
           ;;
         1)
-          echo "ECHEC : ZAP signale une alerte FAIL."
+          echo "FAILURE: ZAP reported a FAIL alert."
           exit 1
           ;;
         2)
-          echo "ECHEC : ZAP signale un WARN inattendu."
+          echo "FAILURE: ZAP reported an unexpected WARN alert."
           exit 1
           ;;
         *)
-          echo "ERREUR TECHNIQUE : code ZAP $ZAP_STATUS."
+          echo "TECHNICAL ERROR: ZAP exit code $ZAP_STATUS."
           exit 1
           ;;
       esac
 
-      echo "POLITIQUE ZAP FULL : VALIDEE"
+      echo "FULL ZAP POLICY: VALIDATED"
 
   artifacts:
     when: always
@@ -1050,9 +1050,9 @@ zap-api-staging:
 
       echo "========== 1. VERIFICATION =========="
 
-      : "${STAGING_URL:?STAGING_URL absente}"
-      : "${CI_TEST_USER:?CI_TEST_USER absent}"
-      : "${CI_TEST_PASS:?CI_TEST_PASS absent}"
+      : "${STAGING_URL:?STAGING_URL is missing}"
+      : "${CI_TEST_USER:?CI_TEST_USER is missing}"
+      : "${CI_TEST_PASS:?CI_TEST_PASS is missing}"
 
       export TEST_USER="$CI_TEST_USER"
       export TEST_PASS="$CI_TEST_PASS"
@@ -1062,12 +1062,12 @@ zap-api-staging:
 
       mkdir -p "$ZAP_API_REPORT_DIR"
 
-      echo "STAGING_URL disponible."
-      echo "OpenAPI disponible."
-      echo "Hook JWT disponible."
+      echo "STAGING_URL is available."
+      echo "OpenAPI is available."
+      echo "JWT hook is available."
 
       echo
-      echo "========== 2. PREPARATION ZAP =========="
+      echo "========== 2. ZAP PREPARATION =========="
 
       mkdir -p /zap/wrk
       mkdir -p "$ZAP_API_REPORT_DIR"
@@ -1077,18 +1077,18 @@ zap-api-staging:
       test -d "$ZAP_API_REPORT_DIR"
       test -w "$ZAP_API_REPORT_DIR"
 
-      echo "Répertoire ZAP accessible."
-      echo "Répertoire des rapports accessible."
+      echo "ZAP directory is accessible."
+      echo "Reports directory is accessible."
 
       ls -ld /zap/wrk
       ls -ld "$ZAP_API_REPORT_DIR"
 
       echo
-      echo "========== 3. VERIFICATION OPENAPI =========="
+      echo "========== 3. OPENAPI VALIDATION =========="
 
       python3 -m json.tool openapi.json > /dev/null
 
-      echo "========== 4. CONFIGURATION DU SERVEUR OPENAPI =========="
+      echo "========== 4. CONFIGURING THE OPENAPI SERVER =========="
 
       mkdir -p /tmp/zap-work
 
@@ -1114,12 +1114,12 @@ zap-api-staging:
       print("Serveur OpenAPI configuré pour staging.")
       PY
 
-      echo "========== 5.PROVISIONNEMENT COMPTE DAST =========="
+      echo "========== 5. DAST ACCOUNT PROVISIONING =========="
 
       python3 "$CI_PROJECT_DIR/tests/security/provision-dast-user.py"
 
       echo
-      echo "========== 6. SCAN ZAP API AUTHENTIFIE =========="
+      echo "========== 6. AUTHENTICATED ZAP API SCAN =========="
 
       ZAP_STATUS=0
 
@@ -1145,50 +1145,50 @@ zap-api-staging:
       tail -n 40 "$ZAP_API_REPORT_DIR/zap.log" || true
 
       echo
-      echo "========== VERIFICATION RAPPORTS =========="
+      echo "========== REPORT VERIFICATION =========="
 
       test -s "$ZAP_API_REPORT_DIR/report.json" || {
-        echo "ERREUR : rapport JSON absent ou vide."
+        echo "ERROR: JSON report is missing or empty."
         exit 1
       }
 
       test -s "$ZAP_API_REPORT_DIR/report.html" || {
-        echo "ERREUR : rapport HTML absent ou vide."
+        echo "ERROR: HTML report is missing or empty."
         exit 1
       }
 
-      echo "Rapports JSON et HTML générés."
+      echo "JSON and HTML reports generated."
 
       python3 "$CI_PROJECT_DIR/tests/security/check-zap-report.py" \
         "$ZAP_API_REPORT_DIR/report.json"
 
 
       echo
-      echo "========== RESULTAT DU SCAN =========="
+      echo "========== SCAN RESULTS =========="
 
       case "$ZAP_STATUS" in
         0)
-          echo "ZAP API : scan terminé sans FAIL bloquant."
+          echo "ZAP API: scan completed with no blocking FAIL alerts."
           ;;
         1)
-          echo "ECHEC : au moins une alerte FAIL."
+          echo "FAILURE: at least one FAIL alert."
           exit 1
           ;;
         2)
-          echo "ECHEC : WARN inattendu malgré l'option -I."
+          echo "FAILURE: unexpected WARN despite the -I option."
           exit 1
           ;;
         3)
-          echo "ERREUR TECHNIQUE : échec du scan."
+          echo "TECHNICAL ERROR: scan failed."
           exit 1
           ;;
         *)
-          echo "ERREUR : code ZAP inattendu : $ZAP_STATUS"
+          echo "ERROR: unexpected ZAP exit code: $ZAP_STATUS"
           exit 1
           ;;
       esac
 
-      echo "POLITIQUE ZAP API : VALIDEE"
+      echo "ZAP API POLICY: VALIDATED"
 
 
   artifacts:
@@ -1242,9 +1242,9 @@ deploy-production:
     echo " VERIFICATION GITLAB KUBERNETES AGENT"
     echo "=========================================="
 
-    : "${KUBECONFIG:?ERREUR : KUBECONFIG absent}"
-    : "${KUBE_CONTEXT:?ERREUR : KUBE_CONTEXT absent}"
-    : "${CI_REGISTRY_IMAGE:?ERREUR : CI_REGISTRY_IMAGE absente}"
+    : "${KUBECONFIG:?ERROR: KUBECONFIG is missing}"
+    : "${KUBE_CONTEXT:?ERROR: KUBE_CONTEXT is missing}"
+    : "${CI_REGISTRY_IMAGE:?ERROR: CI_REGISTRY_IMAGE is missing}"
 
     apk add --no-cache kubectl
 
@@ -1253,19 +1253,19 @@ deploy-production:
     kubectl config get-contexts
 
     echo
-    echo "Sélection du contexte GitLab Agent :"
+    echo "Selecting the GitLab Agent context:"
     kubectl config use-context "$KUBE_CONTEXT"
 
     echo
-    echo "Contexte Kubernetes sélectionné :"
+    echo "Selected Kubernetes context:"
     kubectl config current-context
 
     echo
-    echo "Vérification du namespace :"
+    echo "Verifying namespace:"
     kubectl get namespace "$KUBE_NAMESPACE"
 
     echo
-    echo "Vérification des permissions :"
+    echo "Verifying permissions:"
     kubectl auth can-i get deployments -n "$KUBE_NAMESPACE"
     kubectl auth can-i patch deployments -n "$KUBE_NAMESPACE"
 
@@ -1278,13 +1278,13 @@ deploy-production:
       set -eu
 
       echo "=========================================="
-      echo " VERIFICATION DES DIGESTS COSIGN"
+      echo " VERIFYING COSIGN DIGESTS"
       echo "=========================================="
 
-      : "${AUTH_SERVICE_DIGEST:?Digest auth-service absent}"
-      : "${APP_SERVICE_DIGEST:?Digest app-service absent}"
-      : "${FILE_SERVICE_DIGEST:?Digest file-service absent}"
-      : "${FRONTEND_SERVICE_DIGEST:?Digest frontend absent}"
+      : "${AUTH_SERVICE_DIGEST:?auth-service digest is missing}"
+      : "${APP_SERVICE_DIGEST:?app-service digest is missing}"
+      : "${FILE_SERVICE_DIGEST:?file-service digest is missing}"
+      : "${FRONTEND_SERVICE_DIGEST:?frontend digest is missing}"
 
       for digest in \
         "$AUTH_SERVICE_DIGEST" \
@@ -1294,23 +1294,23 @@ deploy-production:
 
         printf '%s' "$digest" |
           grep -Eq '^sha256:[a-f0-9]{64}$' || {
-            echo "ERREUR : digest invalide"
+            echo "ERROR: invalid digest"
             exit 1
           }
       done
 
-      echo "Les quatre digests sont valides."
+      echo "All four digests are valid."
 
       echo
       echo "=========================================="
-      echo " VERIFICATION DU CLUSTER KUBERNETES"
+      echo " VERIFYING THE KUBERNETES CLUSTER"
       echo "=========================================="
 
       helm list --namespace "$KUBE_NAMESPACE"
 
       echo
       echo "=========================================="
-      echo " DEPLOIEMENT AUTH-SERVICE"
+      echo " DEPLOYING AUTH-SERVICE"
       echo "=========================================="
 
       helm upgrade --install auth-service helm/auth-service \
@@ -1323,7 +1323,7 @@ deploy-production:
 
       echo
       echo "=========================================="
-      echo " DEPLOIEMENT APP-SERVICE"
+      echo " DEPLOYING APP-SERVICE"
       echo "=========================================="
 
       helm upgrade --install app-service helm/app-service \
@@ -1336,7 +1336,7 @@ deploy-production:
 
       echo
       echo "=========================================="
-      echo " DEPLOIEMENT FILE-SERVICE"
+      echo " DEPLOYING FILE-SERVICE"
       echo "=========================================="
 
       helm upgrade --install file-service helm/file-service \
@@ -1349,7 +1349,7 @@ deploy-production:
 
       echo
       echo "=========================================="
-      echo " DEPLOIEMENT FRONTEND"
+      echo " DEPLOYING FRONTEND"
       echo "=========================================="
 
       helm upgrade --install frontend helm/frontend \
@@ -1362,7 +1362,7 @@ deploy-production:
 
       echo
       echo "=========================================="
-      echo " DEPLOIEMENT NETWORK POLICIES ET GATEWAY"
+      echo " DEPLOYING NETWORK POLICIES AND GATEWAY"
       echo "=========================================="
 
       helm upgrade --install network-policies helm/network-policies \
@@ -1377,7 +1377,7 @@ deploy-production:
 
       echo
       echo "=========================================="
-      echo " VERIFICATION DES RELEASES HELM"
+      echo " VERIFYING HELM RELEASES"
       echo "=========================================="
 
       helm list --namespace "$KUBE_NAMESPACE"
@@ -1389,7 +1389,7 @@ deploy-production:
       done
 
       echo
-      echo "DEPLOIEMENT TERMINE AVEC SUCCES."
+      echo "DEPLOYMENT COMPLETED SUCCESSFULLY."
 
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'

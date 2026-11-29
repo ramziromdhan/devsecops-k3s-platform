@@ -32,7 +32,7 @@ func (m *mockActivityStore) ListActivityLogs(_ context.Context, eventType string
 		}
 	}
 
-	// Tri chronologique décroissant (identique à ORDER BY occurred_at DESC)
+	// Descending chronological sort (matches ORDER BY occurred_at DESC)
 	sort.Slice(filtered, func(i, j int) bool {
 		return filtered[i].OccurredAt.After(filtered[j].OccurredAt)
 	})
@@ -180,14 +180,14 @@ func TestGetActivityLogsAuthorizationAndData(t *testing.T) {
 					ID:         "44444444-4444-4444-4444-444444444444",
 					EventType:  "DOWNLOAD",
 					FileName:   "archive.zip",
-					Actor:      "", // Identité absente non inventée
+					Actor:      "", // Missing identity is not fabricated
 					OccurredAt: baseTime,
 				},
 			},
 		})
 		token := signTestJWT(t, secret, "admin@docvault.local", "admin")
 
-		// Filtre sur un type sans résultat
+		// Filter on a type with no matching results
 		req := httptest.NewRequest(http.MethodGet, "/admin/activity-logs?event_type=UPLOAD", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
@@ -206,7 +206,7 @@ func TestGetActivityLogsAuthorizationAndData(t *testing.T) {
 			t.Fatalf("expected non-nil empty events slice, got %+v", emptyResp.Events)
 		}
 
-		// Vérifier que l'acteur absent reste vide
+		// Verify that a missing actor remains empty
 		req2 := httptest.NewRequest(http.MethodGet, "/admin/activity-logs", nil)
 		req2.Header.Set("Authorization", "Bearer "+token)
 		w2 := httptest.NewRecorder()

@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ActivityEvent représente un événement d'audit réel issu des tables du file-service.
+// ActivityEvent represents a real audit event sourced from file-service tables.
 type ActivityEvent struct {
 	ID         string    `json:"id"`
 	EventType  string    `json:"event_type"`
@@ -22,7 +22,7 @@ type ActivityEvent struct {
 	OccurredAt time.Time `json:"occurred_at"`
 }
 
-// activityStore abstrait la requête SQL pour permettre les tests unitaires sans PostgreSQL.
+// activityStore abstracts the SQL query to allow unit testing without PostgreSQL.
 type activityStore interface {
 	ListActivityLogs(ctx context.Context, eventType string, limit, offset int) ([]ActivityEvent, error)
 }
@@ -101,7 +101,7 @@ func (s *sqlActivityStore) ListActivityLogs(ctx context.Context, eventType strin
 	return events, nil
 }
 
-// GetActivityLogs retourne les événements UPLOAD, SHARE et DOWNLOAD triés du plus récent au plus ancien.
+// GetActivityLogs returns UPLOAD, SHARE, and DOWNLOAD events sorted from newest to oldest.
 func (h *Handler) GetActivityLogs(c *gin.Context) {
 	h.getActivityLogsWithStore(c, &sqlActivityStore{db: h.db})
 }

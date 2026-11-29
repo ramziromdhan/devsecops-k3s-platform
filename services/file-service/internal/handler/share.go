@@ -25,7 +25,7 @@ func (h *Handler) CreateShareLink(c *gin.Context) {
 		return
 	}
 
-	// Valeurs par défaut
+	// Default values
 	if req.ExpiresInHours == 0 {
 		req.ExpiresInHours = 24
 	}
@@ -33,7 +33,7 @@ func (h *Handler) CreateShareLink(c *gin.Context) {
 		req.MaxDownloads = 5
 	}
 
-	// Vérifier que le fichier appartient à l'utilisateur
+	// Verify that the file belongs to the user
 	var storageKey string
 	err := h.db.QueryRowContext(c.Request.Context(), `
         SELECT storage_key FROM files
@@ -45,7 +45,7 @@ func (h *Handler) CreateShareLink(c *gin.Context) {
 		return
 	}
 
-	// Générer un token cryptographiquement sûr
+	// Generate a cryptographically secure token
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Token generation failed"})
@@ -55,7 +55,7 @@ func (h *Handler) CreateShareLink(c *gin.Context) {
 
 	expiresAt := time.Now().Add(time.Duration(req.ExpiresInHours) * time.Hour)
 
-	// Insérer en base
+	// Insert into database
 	var shareID string
 	err = h.db.QueryRowContext(c.Request.Context(), `
         INSERT INTO share_links

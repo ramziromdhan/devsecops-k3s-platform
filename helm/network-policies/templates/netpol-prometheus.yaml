@@ -3,7 +3,7 @@ kind: NetworkPolicy
 metadata:
   name: netpol-allow-prometheus-scrape
 spec:
-  # Cible spécifiquement tes microservices
+  # Specifically targets your microservices
   podSelector:
     matchExpressions:
       - key: app
@@ -12,12 +12,12 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Autorise uniquement le trafic entrant depuis le namespace de Prometheus
+    # Allow inbound traffic only from the Prometheus namespace
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
-      # Ouvre uniquement les ports dédiés aux métriques
+      # Open only ports dedicated to metrics
       ports:
         - protocol: TCP
           port: 8001

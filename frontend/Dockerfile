@@ -1,59 +1,59 @@
 # frontend/Dockerfile
-# Build multi-stage : Node.js (build) → Nginx Alpine (serve)
-# Utilisateur non-root, système de fichiers en lecture seule.
-# Aucun secret dans l'image.
+# Multi-stage build: Node.js (build) -> Nginx Alpine (serve)
+# Non-root user, read-only root filesystem.
+# No secrets in the image.
 
 # ============================================================
-# ÉTAPE 1 : Build React / Vite
+# STAGE 1: React / Vite Build
 # ============================================================
 FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Copier les fichiers de dépendances en premier (layer cache)
+# Copy dependency files first (layer cache)
 COPY package.json package-lock.json ./
 
-# Installer les dépendances (production + dev nécessaires au build)
+# Install dependencies (production + dev required for build)
 RUN npm ci --ignore-scripts
 
-# Copier le reste du code source
+# Copy remaining source code
 COPY . .
 
-# Construire l'application React
-# VITE_API_BASE_URL vide → les appels API sont relatifs à la même origine
-# (le Gateway Nginx route /auth/*, /files/*, etc. vers les backends)
+# Build the React application
+# Empty VITE_API_BASE_URL -> API calls are relative to the same origin
+# (Nginx Gateway routes /auth/*, /files/*, etc. to backend services)
 RUN VITE_API_BASE_URL="" npm run build
 
 # ============================================================
-# ÉTAPE 2 : Serveur de fichiers statiques Nginx
+# STAGE 2: Nginx Static File Server
 # ============================================================
 FROM nginx:alpine AS final
 
-# Appliquer les correctifs de sécurité Alpine disponibles
+# Apply available Alpine security updates
 RUN apk upgrade --no-cache
 
-# Supprimer la configuration Nginx par défaut
+# Remove default Nginx configuration
 RUN rm -f /etc/nginx/conf.d/default.conf
 
-# Copier la configuration SPA
+# Copy SPA configuration
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Copier les fichiers statiques buildés
+# Copy built static assets
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-# Préparer les répertoires nécessaires à Nginx (filesystem read-only)
-# Nginx écrit dans /var/cache/nginx et /var/run en fonctionnement normal.
-# Ces chemins seront montés en emptyDir par Kubernetes.
+# Prepare directories required by Nginx (read-only filesystem)
+# Nginx writes to /var/cache/nginx and /var/run during normal operation.
+# These paths are mounted as emptyDir by Kubernetes.
 RUN mkdir -p /var/cache/nginx /var/run \
     && chown -R 101:101 /var/cache/nginx /var/run /usr/share/nginx/html \
     && chmod -R 755 /usr/share/nginx/html
 
-# Exécuter en tant qu'utilisateur nginx non-root (uid 101)
+# Run as non-root nginx user (uid 101)
 USER 101
 
-# Port interne du conteneur
+# Internal container port
 EXPOSE 8080
 
-# Healthcheck (optionnel, les probes K8s font la même chose)
+# Healthcheck (optional, K8s probes perform the same check)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD wget -qO- http://localhost:8080/health || exit 1

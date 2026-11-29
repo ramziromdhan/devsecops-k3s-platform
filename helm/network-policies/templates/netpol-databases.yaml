@@ -16,7 +16,7 @@ spec:
               app: auth-service
       ports:
         - port: 5432
-  egress: []                      # aucun egress autorisé
+  egress: []                      # no egress allowed
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

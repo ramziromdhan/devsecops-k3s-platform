@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-# Charger la configuration DefectDojo
+# Load the DefectDojo configuration.
 source monitoring/defectdojo/.dd-config
 
 echo "========================================================"
@@ -18,7 +18,7 @@ import_scan() {
     local scanner=$3
 
     if [ ! -f "$file" ]; then
-        echo "  ⚠️  $name → fichier manquant: $file"
+        echo "  ⚠️  $name → file missing: $file"
         return
     fi
 
@@ -34,7 +34,7 @@ import_scan() {
         -F "close_old_findings=true" \
         -F "minimum_severity=Low")
 
-    # Extraire le nombre de findings créés
+    # Extract the number of findings created.
     CREATED=$(echo "$RESPONSE" | python3 -c "
 import sys, json
 try:
@@ -45,10 +45,10 @@ except Exception:
 " 2>/dev/null)
 
     if echo "$RESPONSE" | grep -q '"test"'; then
-        echo "  ✅ $name → importé (findings: $CREATED)"
+        echo "  ✅ $name → imported (findings: $CREATED)"
         IMPORTED=$((IMPORTED+1))
     else
-        echo "  ❌ $name → erreur: $(echo "$RESPONSE" | head -c 200)"
+        echo "  ❌ $name → error: $(echo "$RESPONSE" | head -c 200)"
         FAILED=$((FAILED+1))
     fi
 }
@@ -85,13 +85,13 @@ import_scan "ZAP Baseline" \
 
 echo ""
 echo "========================================================"
-echo "  ✅ Importés : $IMPORTED"
-echo "  ❌ Échoués  : $FAILED"
+echo "  ✅ Imported: $IMPORTED"
+echo "  ❌ Failed: $FAILED"
 echo "========================================================"
 
-# Afficher le résumé des findings
+# Display the findings summary.
 echo ""
-echo "--- Findings dans DefectDojo ---"
+echo "--- Findings in DefectDojo ---"
 curl -s "$DD_URL/api/v2/findings/?product=$PRODUCT_ID&limit=200" \
     -H "Authorization: Token $DD_TOKEN" \
     | python3 -c "

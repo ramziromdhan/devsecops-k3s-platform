@@ -6,14 +6,14 @@ data:
   default.conf: |
     server_tokens off;
 
-    # Ne pas écrire les jetons de partage dans les logs
+    # Do not write share tokens to logs.
     map $request_uri $loggable_uri {
         ~^/download/  "/download/[REDACTED]";
         default       $request_uri;
     }
 
-    # Distinguer la navigation navigateur (GET sans Authorization, Accept text/html)
-    # des appels API/XHR pour les chemins partagés (/upload, /admin/items).
+    # Distinguish browser navigation (GET without Authorization, Accept text/html)
+    # from API/XHR requests for shared paths (/upload, /admin/items).
     map "$request_method:$http_authorization:$http_accept" $browser_nav {
         ~*^GET::.*text/html  1;
         default              0;
@@ -31,15 +31,15 @@ data:
     server {
         listen 8080;
         server_name _;
-        access_log /dev/stdout json;     # au niveau server : remplace le log par défaut
+        access_log /dev/stdout json;     # At server level: replaces the default log.
         resolver {{ .Values.dnsResolver }} valid=5s ipv6=off;
 
         add_header X-Frame-Options              "DENY"                            always;
         add_header X-Content-Type-Options       "nosniff"                         always;
         add_header X-XSS-Protection             "0"                               always;
         add_header Referrer-Policy              "strict-origin-when-cross-origin" always;
-        # CSP adaptée React SPA : scripts/styles/images/polices depuis la même origine,
-        # connexions API limitées à 'self', aucun inline-script ni eval autorisé.
+        # CSP for the React SPA: scripts/styles/images/fonts from the same origin,
+        # API connections limited to 'self'; no inline scripts or eval allowed.
         add_header Content-Security-Policy      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' {{ .Values.minioOrigin }}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
         add_header Cache-Control                "no-store"                        always;
         add_header Cross-Origin-Resource-Policy "same-origin"                     always;
@@ -52,7 +52,7 @@ data:
         proxy_read_timeout 30s;
 
         # ==================================================================
-        # API ROUTES — backend services (priorité sur les routes SPA)
+        # API ROUTES — backend services (take precedence over SPA routes)
         # ==================================================================
 
         location = /auth/token {
@@ -66,10 +66,10 @@ data:
             proxy_pass $auth;
         }
 
-        # /admin/users → page React admin (aucun endpoint backend à ce chemin exact)
-        # /admin/activity-logs → journal d'activité file-service (avant /admin/)
-        # /admin/items → navigation navigateur vers React, appels API vers app-service
-        # Toutes les autres routes /admin/* → app-service (API)
+        # /admin/users → React admin page (no backend endpoint at this exact path)
+        # /admin/activity-logs → file-service activity log (before /admin/)
+        # /admin/items → browser navigation to React, API calls to app-service
+        # All other /admin/* routes → app-service (API)
         location = /admin/users {
             set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
             proxy_pass $fe;
@@ -98,7 +98,7 @@ data:
             set $app http://app-service.{{ .Release.Namespace }}.svc.cluster.local:8002;
             proxy_pass $app;
         }
-        # /upload → navigation navigateur vers React, appels API (POST/XHR) vers file-service
+        # /upload → browser navigation to React, API calls (POST/XHR) to file-service
         location = /upload {
             limit_req zone=api burst=10 nodelay;
             client_max_body_size 10m;
@@ -119,7 +119,7 @@ data:
             set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
             proxy_pass $file;
         }
-        # /download/<token> → file-service (préfixe avec sous-chemin)
+        # /download/<token> → file-service (prefix with subpath)
         location /download/ {
             limit_req zone=api burst=10 nodelay;
             set $file http://file-service.{{ .Release.Namespace }}.svc.cluster.local:8003;
@@ -127,37 +127,37 @@ data:
         }
 
         # ==================================================================
-        # FRONTEND SPA — React (fichiers statiques + fallback BrowserRouter)
-        # Priorité après les routes API pour éviter de masquer les appels XHR.
+        # FRONTEND SPA — React (static files + BrowserRouter fallback)
+        # After API routes to avoid shadowing XHR requests.
         # ==================================================================
 
-        # /download exact (sans sous-chemin) → page React « Shared Documents »
+        # /download exact (without subpath) → React "Shared Documents" page
         location = /download {
             set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
             proxy_pass $fe;
         }
 
-        # Assets statiques Vite : hashed filenames (conserve les headers de sécurité du bloc server)
+        # Vite static assets: hashed filenames (preserve the server block's security headers)
         location ~* ^/assets/ {
             set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
             proxy_pass $fe;
         }
 
-        # Favicon et autres ressources à la racine
+        # Favicon and other root-level resources
         location ~* \.(ico|png|svg|webmanifest)$ {
             set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
             proxy_pass $fe;
         }
 
-        # Fallback SPA : toutes les routes React non couvertes par une règle API
-        # Doit être en dernier pour ne jamais intercepter les appels XHR API.
+        # SPA fallback: all React routes not covered by an API route.
+        # Must be last so it never intercepts API XHR requests.
         location / {
             set $fe http://frontend.{{ .Release.Namespace }}.svc.cluster.local:8080;
             proxy_pass $fe;
         }
 
         # ==================================================================
-        # GATEWAY HEALTH & ERREURS
+        # GATEWAY HEALTH & ERRORS
         # ==================================================================
 
         location = /health {
@@ -166,7 +166,7 @@ data:
             return 200 '{"status":"ok","service":"gateway"}';
         }
 
-        # Erreurs générées par la gateway : JSON, même format que FastAPI
+        # Errors generated by the gateway: JSON, same format as FastAPI.
         error_page 404 = @gw_not_found;
         error_page 429 = @gw_rate_limited;
         error_page 502 503 504 = @gw_unavailable;

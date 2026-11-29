@@ -1,4 +1,4 @@
--- Tables pour le système de transfert de fichiers
+-- Tables for the file transfer system
 
 CREATE TABLE IF NOT EXISTS files (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS download_logs (
     downloaded_at      TIMESTAMP DEFAULT NOW()
 );
 
--- Index pour les performances
+-- Performance indexes
 CREATE INDEX IF NOT EXISTS idx_files_owner ON files(owner_email);
 CREATE INDEX IF NOT EXISTS idx_share_links_token ON share_links(token);
 CREATE INDEX IF NOT EXISTS idx_share_links_expires ON share_links(expires_at);

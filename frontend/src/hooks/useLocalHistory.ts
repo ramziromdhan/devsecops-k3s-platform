@@ -50,7 +50,7 @@ export function useLocalHistory() {
     records: readStoredHistory(storageKey),
   }));
 
-  // Synchroniser immédiatement l'état lors d'un changement de compte ou déconnexion
+  // Synchronize state immediately on account switch or logout
   useEffect(() => {
     setState({
       ownerKey: storageKey,
@@ -58,7 +58,7 @@ export function useLocalHistory() {
     });
   }, [storageKey]);
 
-  // Persister uniquement si l'état correspond bien à l'utilisateur courant
+  // Persist only when state belongs to the current user
   useEffect(() => {
     if (!storageKey || state.ownerKey !== storageKey) {
       return;
@@ -70,7 +70,7 @@ export function useLocalHistory() {
     }
   }, [storageKey, state]);
 
-  // Ne jamais exposer temporairement l'historique d'un compte précédent pendant une transition
+  // Never temporarily expose a previous account's history during a transition
   const history = useMemo(
     () => (state.ownerKey === storageKey ? state.records : readStoredHistory(storageKey)),
     [state, storageKey]

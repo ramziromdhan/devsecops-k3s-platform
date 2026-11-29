@@ -19,13 +19,13 @@ RUN apt-get update \
 
 COPY --from=builder /install /usr/local
 
-# Aucun gestionnaire de paquets Python dans l'image finale
+# No Python package manager in the final image
 RUN python -m pip uninstall -y pip setuptools wheel
 
 WORKDIR /app
 COPY app/ .
 
-# Stage final minimal basé sur scratch
+# Minimal final stage based on scratch
 FROM scratch AS final
 COPY --from=runtime / /
 ENV PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \

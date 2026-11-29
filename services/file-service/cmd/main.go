@@ -125,7 +125,7 @@ func main() {
 		auth.POST("/upload", h.UploadDirect)
 	}
 
-	// Admin routes (JWT + rôle admin requis).
+	// Admin routes (JWT + admin role required).
 	admin := r.Group("/admin", middleware.JWTAuth(cfg.JWTSecret), middleware.RequireAdmin())
 	{
 		admin.GET("/activity-logs", h.GetActivityLogs)

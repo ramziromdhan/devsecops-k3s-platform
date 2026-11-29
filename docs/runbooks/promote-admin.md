@@ -1,34 +1,34 @@
-# Runbook : gérer les administrateurs
+# Runbook: Managing Administrators
 
-Règles : jamais de mot de passe, de hash ni de jeton dans un ticket, un message ou un commit. Consigner chaque opération (qui, quand, pourquoi).
+Rules: never include a password, hash, or token in a ticket, message, or commit. Log every operation (who, when, why).
 
-## 0. Fonction d'aide
+## 0. Helper Function
 
-Les commandes `psql` s'exécutent dans le pod `auth-db`, où les variables de l'image sont déjà définies.
+`psql` commands run inside the `auth-db` Pod, where the image environment variables are already defined.
 
     dbx() { kubectl -n devsecops-prod exec -i deploy/auth-db -- sh -c \
       'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -v email="$1"' _ "$1"; }
 
-Vérifier le nom des variables (sans les valeurs) :
+Check variable names (without printing values):
 
     kubectl -n devsecops-prod exec deploy/auth-db -- env | cut -d= -f1 | grep '^POSTGRES_'
 
-## 1. Promouvoir
+## 1. Promote
 
-    EMAIL=utilisateur@example.com
+    EMAIL=user@example.com
     dbx "$EMAIL" <<'SQL'
     UPDATE users SET role='admin' WHERE email = :'email' AND is_active RETURNING id, email, role;
     SQL
 
-Aucune ligne retournée : compte inexistant ou désactivé. Le nouvel administrateur doit se reconnecter pour obtenir un jeton avec le rôle.
+No rows returned: account does not exist or is disabled. The new administrator must log in again to obtain a token with the updated role.
 
-## 2. Vérifier
+## 2. Verify
 
     dbx x <<'SQL'
     SELECT id, email, role, is_active FROM users WHERE role='admin' ORDER BY id;
     SQL
 
-## 3. Rétrograder (garde-fou : il reste un autre administrateur actif)
+## 3. Demote (Safeguard: another active administrator remains)
 
     dbx "$EMAIL" <<'SQL'
     UPDATE users SET role='user'
@@ -37,18 +37,18 @@ Aucune ligne retournée : compte inexistant ou désactivé. Le nouvel administra
     RETURNING id, email, role;
     SQL
 
-Aucune ligne : ce n'est pas un administrateur, ou c'est le dernier actif.
+No rows: either not an administrator, or the last active one.
 
-## 4. Compte compromis
+## 4. Compromised Account
 
-Préférer l'API (`PATCH /auth/admin/users/{id}/status`), sinon :
+Prefer the API (`PATCH /auth/admin/users/{id}/status`); otherwise:
 
     dbx "$EMAIL" <<'SQL'
     UPDATE users SET is_active=false WHERE email = :'email' RETURNING id, email, is_active;
     SQL
 
-Effet : connexion et routes d'`auth-service` refusées immédiatement. Le jeton reste accepté par `app-service` jusqu'à 15 minutes. Pour couper plus vite, renouveler `jwt-secret` et redémarrer les services (voir INC-001) : toutes les sessions sont alors invalidées.
+Effect: login and `auth-service` routes are rejected immediately. Existing tokens remain accepted by `app-service` for up to 15 minutes. To revoke faster, rotate `jwt-secret` and restart services (see INC-001): all active sessions are then invalidated.
 
-## 5. Plus aucun administrateur actif
+## 5. No Active Administrators Remaining
 
-Promouvoir un autre compte actif (section 1). Documenter l'incident.
+Promote another active account (section 1). Document the incident.

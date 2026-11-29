@@ -26,7 +26,7 @@ func NewMinioClient(cfg *config.Config) (*MinioClient, error) {
 		"",
 	)
 
-	// Client interne : toutes les opérations de stockage.
+	// Internal client: all storage operations.
 	client, err := minio.New(cfg.MinioEndpoint, &minio.Options{
 		Creds:  creds,
 		Secure: cfg.MinioUseSSL,
@@ -35,7 +35,7 @@ func NewMinioClient(cfg *config.Config) (*MinioClient, error) {
 		return nil, fmt.Errorf("minio init: %w", err)
 	}
 
-	// Vérifier ou créer le bucket.
+	// Verify or create the bucket.
 	ctx := context.Background()
 
 	exists, err := client.BucketExists(ctx, cfg.MinioBucket)
@@ -56,7 +56,7 @@ func NewMinioClient(cfg *config.Config) (*MinioClient, error) {
 		bucket: cfg.MinioBucket,
 	}
 
-	// Client public : uniquement pour générer les URL pré-signées.
+	// Public client: used solely to generate pre-signed URLs.
 	if cfg.MinioPublicEndpoint != "" {
 		publicURL, err := url.Parse(cfg.MinioPublicEndpoint)
 		if err != nil {
@@ -88,9 +88,8 @@ func NewMinioClient(cfg *config.Config) (*MinioClient, error) {
 	return m, nil
 }
 
-// PresignedPutURLPublic génère une URL pré-signée pour un upload direct.
-// signingClient retourne le client correspondant à l'adresse
-// utilisée par le navigateur pour accéder à MinIO.
+// signingClient returns the client matching the address
+// used by the browser to access MinIO.
 func (m *MinioClient) signingClient() *minio.Client {
 	if m.publicClient != nil {
 		return m.publicClient
@@ -98,7 +97,7 @@ func (m *MinioClient) signingClient() *minio.Client {
 	return m.client
 }
 
-// PresignedPutURLPublic génère une URL pré-signée pour un upload direct.
+// PresignedPutURLPublic generates a pre-signed URL for direct upload.
 func (m *MinioClient) PresignedPutURLPublic(
 	ctx context.Context,
 	objectKey string,
@@ -114,7 +113,7 @@ func (m *MinioClient) PresignedPutURLPublic(
 	return u.String(), nil
 }
 
-// PresignedGetURL génère une URL pré-signée pour download.
+// PresignedGetURL generates a pre-signed URL for download.
 func (m *MinioClient) PresignedGetURL(
 	ctx context.Context,
 	objectKey string,
@@ -134,7 +133,7 @@ func (m *MinioClient) PresignedGetURL(
 	return u.String(), nil
 }
 
-// ComputeSHA256 calcule le hash SHA256 d'un objet stocké dans MinIO.
+// ComputeSHA256 computes the SHA-256 hash of an object stored in MinIO.
 func (m *MinioClient) ComputeSHA256(
 	ctx context.Context,
 	objectKey string,
