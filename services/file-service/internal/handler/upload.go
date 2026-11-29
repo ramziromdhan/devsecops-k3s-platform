@@ -3,7 +3,7 @@ package handler
 import (
 	"database/sql"
 	"fmt"
-	"log" // <--- AJOUT IMPORTANT POUR LES LOGS
+	"log" // <--- IMPORTANT: required for logging
 	"net/http"
 	"time"
 
@@ -60,10 +60,10 @@ func (h *Handler) InitiateUpload(c *gin.Context) {
 	fileID := uuid.New().String()
 	storageKey := fmt.Sprintf("%s/%s", ownerEmail, fileID)
 
-	// CORRECTION ICI : Appel de la bonne méthode avec le 4ème paramètre vide ("")
+	// Call presign method with empty 4th parameter ("")
 	presignedURL, err := h.minio.PresignedPutURLPublic(c.Request.Context(), storageKey, 1*time.Hour)
 	if err != nil {
-		// AFFICHAGE DE L'ERREUR DANS LES LOGS KUBERNETES
+		// Log the error to Kubernetes logs.
 		log.Printf("[ERROR] Failed to generate MinIO presigned URL: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate upload URL"})
 		return
@@ -76,7 +76,7 @@ func (h *Handler) InitiateUpload(c *gin.Context) {
 		req.SizeBytes, req.MimeType, req.SHA256Hash,
 	)
 	if err != nil {
-		// AFFICHAGE DE L'ERREUR DANS LES LOGS KUBERNETES
+		// Log the error to Kubernetes logs.
 		log.Printf("[ERROR] Failed to insert into Postgres: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
@@ -114,8 +114,7 @@ func (h *Handler) CompleteUpload(c *gin.Context) {
 	}
 
 	if computedHash != declaredHash {
-		// Note: Assure-toi que la méthode DeleteObject existe bien dans ton storage.go !
-		// Si elle n'existe pas, cela créera une erreur de compilation ici.
+		// Note: ensure DeleteObject exists in storage.go
 		h.minio.DeleteObject(c.Request.Context(), storageKey)
 		h.db.ExecContext(c.Request.Context(),
 			"UPDATE files SET status='corrupted' WHERE id=$1", fileID)

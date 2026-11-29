@@ -1,231 +1,275 @@
-# DocVault — Plateforme DevSecOps de Partage Sécurisé de Documents sur Kubernetes (k3s)
+<div align="center">
 
-[![Kubernetes](https://img.shields.io/badge/Kubernetes-k3s-326CE5?logo=kubernetes&logoColor=white)](#6-architecture-kubernetes)
-[![Helm](https://img.shields.io/badge/Helm-3.17.3-0F1689?logo=helm&logoColor=white)](#6-architecture-kubernetes)
-[![GitLab CI](https://img.shields.io/badge/GitLab-CI%2FCD-FC6D26?logo=gitlab&logoColor=white)](#8-approche-devsecops-et-cicd)
-[![Security](https://img.shields.io/badge/DevSecOps-Trivy%20%7C%20Cosign%20%7C%20Kyverno%20%7C%20ZAP-2EA44F)](#9-sécurité-de-la-chaîne-dapprovisionnement-logicielle)
+# DocVault — DevSecOps Secure Document Sharing Platform
 
-> **Projet personnel — DocVault**
-> Plateforme personnelle de partage sécurisé de documents, conçue pour mettre en pratique une démarche DevSecOps de bout en bout : développement d'une application microservices, automatisation des contrôles de sécurité, construction et signature des images, déploiement sur Kubernetes k3s et supervision de la sécurité
+**A secure microservices-based document-sharing platform deployed on Kubernetes (k3s), powered by a 9-stage GitLab CI/CD DevSecOps pipeline with blocking security gates, Cosign image signing, and Kyverno admission control.**
 
----
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-k3s-326CE5?style=flat-square&logo=kubernetes&logoColor=white)](#06-kubernetes-architecture)
+[![Helm](https://img.shields.io/badge/Helm-3.17.3-0F1689?style=flat-square&logo=helm&logoColor=white)](#06-kubernetes-architecture)
+[![GitLab CI](https://img.shields.io/badge/GitLab%20CI%2FCD-9%20Stages-FC6D26?style=flat-square&logo=gitlab&logoColor=white)](#08-devsecops-cicd-pipeline)
+[![Supply Chain](https://img.shields.io/badge/Supply%20Chain-BuildKit%20%7C%20Cosign%20%7C%20Kyverno-2EA44F?style=flat-square)](#09-software-supply-chain-security)
+[![Security Gates](https://img.shields.io/badge/Security-Gitleaks%20%7C%20Semgrep%20%7C%20Trivy%20%7C%20ZAP-B31B1B?style=flat-square)](#08-devsecops-cicd-pipeline)
 
-## Table des matières
-
-1. [Présentation du projet](#1-présentation-du-projet)
-2. [Fonctionnalités principales](#2-fonctionnalités-principales)
-3. [Technologies et outils utilisés](#3-technologies-et-outils-utilisés)
-4. [Architecture globale](#4-architecture-globale)
-5. [Architecture applicative](#5-architecture-applicative)
-6. [Architecture Kubernetes](#6-architecture-kubernetes)
-7. [Sécurité applicative](#7-sécurité-applicative)
-8. [Approche DevSecOps et CI/CD](#8-approche-devsecops-et-cicd)
-9. [Sécurité de la chaîne d'approvisionnement logicielle](#9-sécurité-de-la-chaîne-dapprovisionnement-logicielle)
-10. [Détection et supervision de la sécurité](#10-détection-et-supervision-de-la-sécurité)
-11. [Tests et validation](#11-tests-et-validation)
-12. [Audit de sécurité et démarche avant/après](#12-audit-de-sécurité-et-démarche-avantaprès)
-13. [Installation et configuration](#13-installation-et-configuration)
-14. [Déploiement et mise en production](#14-déploiement-et-mise-en-production)
-15. [Structure du dépôt](#15-structure-du-dépôt)
-16. [Exploitation et dépannage](#16-exploitation-et-dépannage)
-17. [Résultats et apports du projet](#17-résultats-et-apports-du-projet)
-18. [Limites et perspectives](#18-limites-et-perspectives)
-19. [Conclusion](#19-conclusion)
+</div>
 
 ---
 
-## 1. Présentation du projet
+## Table of Contents
 
-### Identification
-- **Nom du projet :** DocVault (`devsecops-k3s-platform`)
-- **Contexte :** Projet personnel de conception, de développement et de sécurisation d'une plateforme de partage de documents selon une approche DevSecOps.
-
-### Problématique
-Le partage de documents sensibles en entreprise expose fréquemment les organisations à quatre risques majeurs :
-1. **Exposition des données en transit ou au stockage :** absence de contrôle d'accès strict par destinataire ou fuite de jetons dans les journaux.
-2. **Altération non détectée des fichiers :** impossibilité pour le destinataire de vérifier l'intégrité cryptographique d'un document téléchargé.
-3. **Défaillances d'autorisation (Broken Access Control) :** élévation de privilèges à l'inscription ou usurpation d'identité via des jetons **JWT** (*JSON Web Token*) mal validés.
-4. **Déploiement d'artefacts non maîtrisés :** exécution en production d'images Docker contenant des vulnérabilités critiques, non signées ou exécutées avec les privilèges `root`.
-
-### Objectifs principaux et objectifs de sécurité
-- **Objectifs fonctionnels :** fournir une application web moderne permettant l'authentification, le dépôt de fichiers volumineux par URL pré-signées (MinIO), la génération de liens de partage à durée et quota limités, la vérification d'intégrité côté client, et une interface d'administration.
-- **Objectifs de sécurité :** appliquer le principe de **défense en profondeur** (*Defense in Depth*) du code source jusqu'au cluster Kubernetes (isolation réseau par `NetworkPolicy`, moindre privilège, politique de sécurité de contenu `CSP`, blocage des vulnérabilités `HIGH`/`CRITICAL`, signature Cosign vérifiée à l'admission par Kyverno).
-
-### Valeur ajoutée de l'approche DevSecOps
-Plutôt que de réaliser un audit ponctuel en fin de projet, les contrôles de sécurité sont automatisés et rendus **bloquants** à chaque étape du pipeline GitLab CI/CD (*Shift-Left Security*), puis complétés par des contrôles à l'admission et à l'exécution sur Kubernetes k3s.
-
-### Public cible
-- **Équipes techniques et personnes intéressées par le DevSecOps :**  présentation de l'architecture, des choix techniques et des mécanismes de sécurité mis en œuvre.
-
----
-
-## 2. Fonctionnalités principales
-
-| Catégorie | Fonctionnalité | État réel | Référence dans le dépôt |
-|---|---|---|---|
-| **Authentification & Utilisateurs** | Inscription (`POST /auth/register`) avec rôle `user` imposé côté serveur | **Implémentée** | [services/auth-service/app/main.py](services/auth-service/app/main.py) |
-| **Authentification & Utilisateurs** | Connexion OAuth2 Password (`POST /auth/token`) et profil (`GET /auth/me`) | **Implémentée** | [services/auth-service/app/main.py](services/auth-service/app/main.py) |
-| **Authentification & Utilisateurs** | Pages React `/login`, `/signup`, `/profile` | **Implémentée** | [frontend/src/pages/](frontend/src/pages/) |
-| **Rôles & Permissions (RBAC)** | Rôles `user` et `admin` persistés en base `auth-db` avec contrainte `CHECK` | **Implémentée** | [docs/design/rbac.md](docs/design/rbac.md) |
-| **Rôles & Permissions (RBAC)** | Contrôle de propriété des ressources (`/items`, `/share`) | **Implémentée** | [services/app-service/app/main.py](services/app-service/app/main.py) |
-| **Gestion des documents** | Upload en 3 étapes (`initiate` → `PUT` MinIO → `complete`) et calcul SHA-256 | **Implémentée** | [services/file-service/internal/handler/upload.go](services/file-service/internal/handler/upload.go) |
-| **Gestion des documents** | Gestion d'éléments métier (`GET/POST/DELETE /items`) | **Implémentée** | [services/app-service/app/main.py](services/app-service/app/main.py) |
-| **Partage sécurisé** | Génération de jeton aléatoire 256 bits (`POST /share`), expiration et `max_downloads` | **Implémentée** | [services/file-service/internal/handler/share.go](services/file-service/internal/handler/share.go) |
-| **Partage sécurisé** | Restriction stricte au destinataire authentifié (`recipient_email`) | **Implémentée** | [services/file-service/internal/handler/download.go](services/file-service/internal/handler/download.go) |
-| **Vérification d'intégrité** | Calcul SHA-256 côté navigateur (`js-sha256`) et enregistrement (`PATCH /download/:token/verify`) | **Implémentée** | [frontend/src/utils/crypto.ts](frontend/src/utils/crypto.ts) |
-| **Administration** | Liste des utilisateurs et activation/désactivation (`PATCH /auth/admin/users/{id}/status`) | **Implémentée** | [services/auth-service/app/main.py](services/auth-service/app/main.py) |
-| **Administration** | Liste globale des éléments (`GET /admin/items`) et vues React `/admin/users`, `/admin/items` | **Implémentée** | [frontend/src/pages/admin/](frontend/src/pages/admin/) |
-| **Sécurité & Supervision** | Métriques Prometheus (`/metrics`) et règles d'alerte (`AlertingRules`) | **Implémentée** | [monitoring/prometheus/](monitoring/prometheus/) |
-| **Sécurité & Supervision** | Règles de détection runtime Falco | **Partielle** (règles versionnées, déploiement cluster externe) | [falco/custom-rules.yaml](falco/custom-rules.yaml) |
-| **Sécurité & Supervision** | Import des rapports vers DefectDojo | **Partielle** (scripts présents, serveur externe) | [monitoring/defectdojo/](monitoring/defectdojo/) |
-| **Sécurité & Supervision** | Corrélation SIEM (Wazuh) et automatisation SOAR (n8n) | **Non implémentée dans ce dépôt** (aucun manifest/workflow versionné) | — |
+- [01. Project Overview](#01-project-overview)
+- [02. Key Features](#02-key-features)
+- [03. Technology Stack](#03-technology-stack)
+- [04. System Architecture](#04-system-architecture)
+- [05. Application Architecture](#05-application-architecture)
+- [06. Kubernetes Architecture](#06-kubernetes-architecture)
+- [07. Application Security](#07-application-security)
+- [08. DevSecOps CI/CD Pipeline](#08-devsecops-cicd-pipeline)
+- [09. Software Supply Chain Security](#09-software-supply-chain-security)
+- [10. Security Monitoring](#10-security-monitoring)
+- [11. Security Audit and Remediation](#11-security-audit-and-remediation)
+- [12. Application Screenshots](#12-application-screenshots)
+- [13. Project Structure](#13-project-structure)
+- [14. Installation and Configuration](#14-installation-and-configuration)
+- [15. Deployment](#15-deployment)
+- [16. Testing and Validation](#16-testing-and-validation)
+- [17. Troubleshooting](#17-troubleshooting)
+- [18. Project Outcomes and Future Improvements](#18-project-outcomes-and-future-improvements)
+- [19. Conclusion](#19-conclusion)
 
 ---
 
-## 3. Technologies et outils utilisés
+## 01. Project Overview
 
-| Technologie | Version vérifiée dans le dépôt | Rôle dans le projet | Justification du choix |
-|---|---|---|---|
-| **React / TypeScript / Vite** | React `18.3.1`, TS `~5.6.2`, Vite `^6.0.1` | Interface web SPA (*Single Page Application*) | Typage strict, build rapide en actifs statiques servis par Nginx sans Node.js en production |
-| **Tailwind CSS & Lucide React** | Tailwind `^3.4.16`, Lucide `^0.468.0` | Design système et iconographie | CSS minimal compilé à la volée, aucun style externe requis (compatible CSP stricte) |
-| **js-sha256** | `^1.1.0` | Calcul d'empreinte SHA-256 côté client | Vérification cryptographique d'intégrité indépendante dans le navigateur |
-| **FastAPI (Python)** | Python `3.12-slim`, FastAPI `0.162.2` | Microservices `auth-service` et `app-service` | Validation Pydantic stricte, génération native de schémas OpenAPI (utilisés par ZAP) |
-| **Go / Gin** | Go `1.26.11`, Gin `v1.12.0` | Microservice `file-service` | Faible empreinte mémoire, binaire statique exécuté sur image `scratch` sans shell |
-| **PostgreSQL** | `15-alpine` | Persistance relationnelle (`auth-db`, `app-db`) | Isolation par base de données, contraintes d'intégrité (`CHECK`) et verrous transactionnels |
-| **MinIO** | `RELEASE.2024-12-18T13-15-44Z` | Stockage objet compatible S3 | Dépôt/téléchargement direct par URL pré-signées sans saturer les microservices |
-| **Nginx** | `alpine` (Gateway) / `1.27-alpine` (Frontend) | API Gateway unique et serveur statique SPA | Rate limiting, en-têtes de sécurité, masquage des jetons dans les logs JSON |
-| **Kubernetes (k3s) & Helm** | Helm `3.17.3` | Orchestration et packaging des déploiements | Déploiements reproductibles entre `devsecops-staging` et `devsecops-prod` |
-| **GitLab CI/CD & BuildKit** | BuildKit `v0.34.1-rootless` | Intégration et déploiement continus | Construction d'images sans démon Docker privilégié (*rootless*) |
-| **Gitleaks / Semgrep / Bandit** | Gitleaks `v8.30.1`, Semgrep `1.183.0`, Bandit `1.9.4` | Détection de secrets et analyse statique (SAST) | Détection précoce des fuites de secrets et failles de code Python |
-| **Checkov** | `3.4.5` | Analyse IaC (*Infrastructure as Code*) des charts Helm | Vérification des bonnes pratiques Kubernetes (non-root, probes, capabilities) |
-| **Trivy** | `0.76.1` | Scan de vulnérabilités (dépendances & images Docker) | Blocage automatique des CVE `HIGH`/`CRITICAL` corrigibles |
-| **Cosign & Kyverno** | Cosign (`alpine:edge`), Kyverno `kyverno.io/v1` | Signature cryptographique et contrôle d'admission | Garantie qu'aucune image non signée n'est admise sur le cluster |
-| **OWASP ZAP** | `ghcr.io/zaproxy/zaproxy:stable` | Tests de sécurité dynamiques (DAST complet & OpenAPI) | Vérification automatisée de l'application déployée en staging |
-| **Prometheus & Falco** | `ServiceMonitor`, `PrometheusRule`, Falco | Métriques applicatives et détection runtime | Surveillance des échecs d'authentification et comportements anormaux |
+### About DocVault
+
+**DocVault** (`devsecops-k3s-platform`) is a microservices-based platform for secure document transfer and sharing. It was designed to implement a comprehensive **DevSecOps** approach, covering the entire application lifecycle, from development to runtime security enforcement on a **Kubernetes k3s** cluster.
+
+### Problems Addressed
+
+Sharing sensitive documents exposes web platforms to several categories of security risks:
+
+1. **Broken Access Control:** privilege escalation during registration, missing ownership checks, or improperly validated JWTs.
+2. **Document Leakage and Tampering:** uncontrolled data transfers, missing recipient restrictions, or the inability to verify document integrity on the client side.
+3. **Exposed Secrets and Vulnerable Dependencies:** credentials accidentally committed to Git or deployment of libraries containing critical vulnerabilities.
+4. **Unverified Software Supply Chain:** execution of unsigned Docker images, mutable image tags such as `latest`, or containers running with root privileges.
+
+### Functional and Security Objectives
+
+- **Functional objectives:** provide a modern React interface supporting authentication, file uploads through MinIO pre-signed URLs, time- and quota-limited sharing links, SHA-256 integrity verification, account administration, and real activity-log consultation.
+- **Security objectives:** implement a **Defense in Depth** strategy combining strict API validation, a hardened Nginx Gateway, L3/L4 network isolation through `NetworkPolicy`, non-root execution using minimal images (`scratch` / `alpine`), and cryptographic admission control.
+
+### DevSecOps Added Value
+
+Every code change goes through a blocking **GitLab CI/CD** pipeline implementing a Shift-Left Security approach.
+
+The pipeline includes secret detection, SAST, IaC auditing, dependency and image scanning, rootless image builds, Cosign signing, staging deployment using SHA-256 digests, authenticated OWASP ZAP DAST testing, and manual promotion to production protected by Kyverno.
 
 ---
 
-## 4. Architecture globale
+## 02. Key Features
 
-L'architecture repose sur un **point d'entrée réseau unique** (Nginx Gateway) qui expose les routes applicatives et les API tout en isolant l'ensemble des microservices et bases de données dans un réseau Kubernetes cloisonné.
+### Authentication and Session Management
+
+- Registration (`POST /auth/register`) with strict server-side assignment of the `user` role.
+- OAuth2 Password login (`POST /auth/token`) issuing an `HS256` JWT valid for **15 minutes**, with profile retrieval through `GET /auth/me`.
+- Manual session refresh (`POST /auth/refresh`) restricted to valid, non-expired tokens, with the user role reloaded from the database.
+- Browser session persistence using `sessionStorage`, with an expiration counter aligned with the JWT `exp` claim.
+
+### User and Role Management (RBAC)
+
+- Two-role model (`user` and `admin`) protected by a SQL `CHECK` constraint in `auth-db` ([docs/design/rbac.md](docs/design/rbac.md)).
+- Fail-closed `normalize_role()` function: only the exact string `"admin"` grants administrative privileges.
+- Strict ownership-based access control (`owner_email`) on business resources (`/items`, `/share`).
+
+### Uploads Using MinIO Pre-Signed URLs
+
+A three-step workflow orchestrated by `file-service` ([upload.go](services/file-service/internal/handler/upload.go)):
+
+1. `POST /files/initiate`: creates file metadata in the database with `status = 'pending'`.
+2. `POST /files/:id/presign-part`, followed by a direct browser-to-MinIO `PUT` request, avoiding unnecessary load on the microservices.
+3. `POST /files/:id/complete`: validates the upload and changes its status to `ready`.
+
+### Recipient-Restricted Secure Sharing
+
+- Generates a sharing link containing a cryptographically random 256-bit token (`crypto/rand`, 64 hexadecimal characters) through `POST /share` ([share.go](services/file-service/internal/handler/share.go)).
+- Restricts access to the designated recipient (`recipient_email`), verified server-side through `isAuthorizedRecipient()` when calling `GET /download/:token`.
+
+### Expiration and Download Quotas
+
+Each sharing link defines:
+
+- An expiration date (`expires_at`).
+- A maximum download quota (`max_downloads`, default `5`).
+- A download counter (`download_count`).
+- A revocation flag (`is_revoked`).
+
+See [001_init.sql](services/file-service/migrations/001_init.sql).
+
+### SHA-256 Integrity Verification
+
+- SHA-256 fingerprint calculated during upload and verified in the browser using `js-sha256` ([crypto.ts](frontend/src/utils/crypto.ts)).
+- Verification result persisted in the database through `PATCH /download/:token/verify`, using `download_logs.integrity_verified`.
+
+### Administration
+
+- User account management through `/admin/users` (`GET /auth/admin/users`, `PATCH /auth/admin/users/{user_id}/status`).
+- SQL `FOR UPDATE` locking prevents simultaneous deactivation of the last active administrator.
+- Administration page exposed through the frontend route `/admin/items`.
+
+### Activity Logs
+
+- Administrator-only endpoint `GET /admin/activity-logs` in `file-service` ([activity.go](services/file-service/internal/handler/activity.go)).
+- Real SQL aggregation of:
+  - `UPLOAD` events from `files` with `ready` status.
+  - `SHARE` events from `share_links`.
+  - `DOWNLOAD` events from `download_logs`.
+- Events are displayed in the `/admin/items` interface ([AuditItems.tsx](frontend/src/pages/admin/AuditItems.tsx)).
+
+---
+
+## 03. Technology Stack
+
+Only technologies and versions explicitly verified in the repository are listed below.
+
+### Frontend
+
+- **React** `18.3.1` and **React Router** `^7.18.7` ([frontend/package.json](frontend/package.json)).
+- **TypeScript** `~5.6.2` and **Vite** `^6.0.1`.
+- **Tailwind CSS** `^3.4.16` and **Lucide React** `^0.468.0`.
+- **js-sha256** `^1.1.0` for browser-side SHA-256 fingerprint calculation.
+- **Nginx** `alpine` ([frontend/Dockerfile](frontend/Dockerfile)) — non-root static file server in production.
+
+### Backend
+
+- **Python** `3.12-slim`, **FastAPI** `0.162.2`, **Pydantic** `2.14.3`, **SQLAlchemy** `2.0.57`, **PyJWT** `2.15.1`, and **Uvicorn** `0.54.0` (`auth-service` and `app-service`, [requirements.txt](services/auth-service/requirements.txt)).
+- **Go** `1.26.11`, **Gin** `v1.12.0`, **golang-jwt/jwt/v5** `v5.3.1`, and **minio-go/v7** `v7.2.1` (`file-service`, [go.mod](services/file-service/go.mod)).
+
+### Database and Object Storage
+
+- **PostgreSQL** `15-alpine` (Docker Compose) / `15.18` ([helm/auth-db/Chart.yaml](helm/auth-db/Chart.yaml), [helm/app-db/Chart.yaml](helm/app-db/Chart.yaml)).
+- **MinIO** `RELEASE.2024-12-18T13-15-44Z` ([helm/minio/values.yaml](helm/minio/values.yaml)) — S3-compatible object storage.
+
+### API Gateway
+
+- **Nginx** `alpine` ([gateway/nginx.conf](gateway/nginx.conf), [helm/gateway/values.yaml](helm/gateway/values.yaml)) — L7 routing, rate limiting, security headers, and JSON logging.
+
+### Kubernetes
+
+- **k3s** — target Kubernetes cluster.
+- **Helm** `3.17.3` ([.gitlab-ci.yml](.gitlab-ci.yml)) — 10 independent charts in [helm/](helm/).
+- **Kyverno** `kyverno.io/v1` ([kyverno/](kyverno/)) — admission control in `Enforce` mode.
+
+### CI/CD
+
+- **GitLab CI/CD** ([.gitlab-ci.yml](.gitlab-ci.yml)) — 9-stage pipeline.
+- **BuildKit** `v0.34.1-rootless` — builds container images without a privileged Docker daemon.
+
+### Security Tooling
+
+- **Gitleaks** `v8.30.1` — secret detection.
+- **Semgrep** `1.183.0` — SAST (`p/security-audit`, `p/owasp-top-ten`).
+- **Bandit** `1.9.4` — Python SAST.
+- **Trivy** `0.76.1` — dependency and container image vulnerability scanning.
+- **Checkov** `3.4.5` — Helm IaC security auditing.
+- **Cosign** (`alpine:edge`) — image signing and cryptographic verification.
+- **OWASP ZAP** (`ghcr.io/zaproxy/zaproxy:stable`) — full DAST and OpenAPI scanning.
+
+### Monitoring
+
+- **Prometheus** (`ServiceMonitor` and `PrometheusRule`, [monitoring/prometheus/](monitoring/prometheus/)).
+- **prometheus-fastapi-instrumentator** `8.1.0` and **prometheus/client_golang** `v1.24.1`.
+- **Falco** ([falco/custom-rules.yaml](falco/custom-rules.yaml)) — runtime security detection rules.
+- **DefectDojo** ([monitoring/defectdojo/](monitoring/defectdojo/)) — scripts for importing reports into an external instance.
+
+---
+
+## 04. System Architecture
+
+The platform uses a **single network entry point** (Nginx Gateway), which serves the frontend SPA and routes API requests to the three microservices while isolating databases and internal storage.
+
+Large file transfers are performed directly between the browser and MinIO through pre-signed URLs.
 
 ```mermaid
 flowchart TD
-    User["Navigateur / Client HTTP"] -->|HTTP NodePort 30080 Prod / 30081 Staging| GW["Nginx API Gateway (ClusterIP/NodePort :8080)"]
+    Browser["Browser / HTTP Client"] -->|HTTP NodePort 30080 Prod / 30081 Staging| GW["Nginx API Gateway (:8080)"]
+    Browser -->|"PUT / GET Pre-signed URL (Staging :30900)"| MINIO
 
-    subgraph K8S["Cluster Kubernetes k3s (devsecops-prod / devsecops-staging)"]
-        direction TB
-        KYV["Kyverno (Admission Control: Signatures, Non-Root, CVE)"] -.->|Contrôle à la création des Pods| GW
+    subgraph K8S["Kubernetes k3s Cluster (devsecops-prod / devsecops-staging)"]
+        GW -->|"SPA Routes & /assets/*"| FE["React Frontend / Nginx (:8080)"]
+        GW -->|"/auth/*"| AUTH["auth-service FastAPI (:8001)"]
+        GW -->|"/items, /admin/*"| APP["app-service FastAPI (:8002)"]
+        GW -->|"/files/*, /share, /download/*, /admin/activity-logs"| FILE["file-service Go/Gin (:8003)"]
 
-        GW -->|"Routes SPA (/, /login, /workspace, ...)"| FE["frontend (Nginx 1.27-alpine :8080)"]
-        GW -->|"/auth/*"| AUTH["auth-service (FastAPI :8001)"]
-        GW -->|"/items, /admin/*"| APP["app-service (FastAPI :8002)"]
-        GW -->|"/files/*, /share, /download/*, /upload (API)"| FILE["file-service (Go/Gin :8003)"]
-
-        AUTH -->|TCP :5432| AUTHDB[("auth-db PostgreSQL 15")]
-        APP -->|TCP :5432| APPDB[("app-db PostgreSQL 15")]
+        AUTH -->|TCP :5432| AUTHDB[("auth-db PostgreSQL")]
+        APP -->|TCP :5432| APPDB[("app-db PostgreSQL")]
         FILE -->|TCP :5432| APPDB
-        FILE -->|API S3 :9000| MINIO[("MinIO Object Storage :9000")]
-    end
-
-    User -->|"PUT / GET URL pré-signée (Staging NodePort 30900)"| MINIO
-
-    subgraph SEC["Supervision & Sécurité Runtime"]
-        PROM["Prometheus (namespace monitoring)"] -->|Scrape /metrics :15s| AUTH
-        PROM -->|Scrape /metrics :15s| APP
-        PROM -->|Scrape /metrics :15s| FILE
-        FALCO["Falco (Règles custom-rules.yaml)"] -.->|Événements noyau / conteneurs| K8S
+        FILE -->|S3 API :9000| MINIO[("MinIO Object Storage :9000")]
     end
 ```
 
 ---
 
-## 5. Architecture applicative
+## 05. Application Architecture
 
-### Communication inter-services
+### Frontend ([frontend/](frontend/))
 
-```mermaid
-flowchart LR
-    GW["Nginx Gateway :8080"]
-    FE["frontend :8080"]
-    AUTH["auth-service :8001"]
-    APP["app-service :8002"]
-    FILE["file-service :8003"]
-    AUTHDB[("auth-db :5432")]
-    APPDB[("app-db :5432")]
-    MINIO[("minio :9000")]
+- **Purpose:** React/TypeScript SPA providing the dashboard, upload workflow, sharing, downloads with SHA-256 verification, user profile, user administration, and Activity Logs.
+- **Communication:** relative HTTP requests (`VITE_API_BASE_URL || ''`) to the same origin through the Nginx Gateway, avoiding complex CORS exposure or client-side secrets.
+- **Execution:** static files served by Nginx (`UID 101`) with a read-only filesystem (`readOnlyRootFilesystem: true`).
 
-    GW -->|"Fichiers statiques SPA"| FE
-    GW -->|"/auth/*"| AUTH
-    GW -->|"/items, /admin/*"| APP
-    GW -->|"/files/*, /share, /download/*"| FILE
+### Nginx API Gateway ([gateway/nginx.conf](gateway/nginx.conf) and [helm/gateway/](helm/gateway/))
 
-    AUTH --> AUTHDB
-    APP --> APPDB
-    FILE --> APPDB
-    FILE --> MINIO
-```
+- **Purpose:** single L7 reverse proxy, rate limiting, HTTP security header injection, and structured JSON logging.
+- **Smart routing:** distinguishes browser navigation (`Accept: text/html` without `Authorization`) from API/XHR requests on shared paths such as `/upload` and `/admin/items`.
 
-### Détail des composants
+### Auth Service ([services/auth-service/](services/auth-service/))
 
-1. **Frontend (`frontend/`)**
-   - **Responsabilité :** Interface utilisateur SPA (tableau de bord, upload chiffré/haché, gestion des partages, téléchargement avec vérification SHA-256, administration).
-   - **Technologies :** React 18, TypeScript, Vite, Tailwind CSS, `js-sha256`, servi par Nginx `1.27-alpine` sur le port `8080`.
-   - **Communication :** Effectue des appels relatifs (`VITE_API_BASE_URL || ''`) vers la même origine (le Gateway Nginx).
-   - **Sécurité :** Aucun secret embarqué, utilisateur non-root (`UID 101`), `readOnlyRootFilesystem: true`, `Nginx` limité aux fichiers statiques (`try_files`).
+- **Purpose:** account management, OAuth2 Password authentication, JWT issuance and refresh (`HS256`, 15 minutes), and user status administration.
+- **Endpoints:** `POST /auth/register`, `POST /auth/token`, `GET /auth/me`, `POST /auth/refresh`, `GET /auth/admin/users`, `PATCH /auth/admin/users/{user_id}/status`, `GET /health`, `GET /metrics`.
+- **Dependency:** `auth-db` (PostgreSQL).
 
-2. **API Gateway (`gateway/nginx.conf` & `helm/gateway/`)**
-   - **Responsabilité :** Point d'entrée unique, routage L7, limitation de débit (*rate limiting*), injection des en-têtes de sécurité HTTP, journalisation JSON structurée.
-   - **Interfaces :** Port interne `8080`, exposé par Service `NodePort` (`30080` en production, `30081` en staging).
-   - **Sécurité :** `server_tokens off`, masquage des jetons de téléchargement dans les logs (`~^/download/` → `"/download/[REDACTED]"`), rate limiting (`5r/m` sur `/auth/token`, `30r/m` sur les API en prod), CSP restrictive adaptée à la SPA React.
+### App Service ([services/app-service/](services/app-service/))
 
-3. **Auth Service (`services/auth-service/`)**
-   - **Responsabilité :** Inscription, authentification, émission de jetons JWT `HS256` (validité 15 min), gestion administrative des comptes.
-   - **Endpoints clés :** `POST /auth/register`, `POST /auth/token`, `GET /auth/me`, `GET /auth/admin/users`, `PATCH /auth/admin/users/{user_id}/status`, `GET /health`, `GET /metrics`.
-   - **Dépendances :** `auth-db` (PostgreSQL).
-   - **Sécurité :** Hachage `bcrypt`, rôle `user` forcé à l'inscription, lecture du rôle en base sur les routes admin, verrou SQL `FOR UPDATE` empêchant la désactivation simultanée du dernier administrateur, image finale `scratch` non-root (`UID 1001`).
+- **Purpose:** business item management (`items`) with strict ownership isolation.
+- **Endpoints:** `GET /items`, `POST /items`, `DELETE /items/{item_id}`, `GET /admin/items`, `GET /health`, `GET /metrics`.
+- **Dependency:** `app-db` (PostgreSQL); independently validates JWTs using `JWT_SECRET_KEY`.
 
-4. **App Service (`services/app-service/`)**
-   - **Responsabilité :** Gestion des ressources métier (`items`) et vue d'audit administrateur.
-   - **Endpoints clés :** `GET /items`, `POST /items`, `DELETE /items/{item_id}`, `GET /admin/items`, `GET /health`, `GET /metrics`.
-   - **Dépendances :** `app-db` (PostgreSQL), validation autonome des JWT via la clé partagée `JWT_SECRET_KEY`.
-   - **Sécurité :** Filtrage systématique par `owner_email` issu du claim `sub` du JWT ; validation stricte de la présence de `exp` et `sub`.
+### File Service ([services/file-service/](services/file-service/))
 
-5. **File Service (`services/file-service/`)**
-   - **Responsabilité :** Orchestration des transferts MinIO, calcul et stockage des empreintes SHA-256, création et validation des liens de partage.
-   - **Endpoints clés :** `POST /files/initiate`, `POST /files/:id/presign-part`, `POST /files/:id/complete`, `POST /share`, `GET /download/:token`, `PATCH /download/:token/verify`, `GET /upload`, `POST /upload`, `GET /health`, `GET /metrics`.
-   - **Dépendances :** `app-db` (tables `files`, `share_links`, `download_logs` via [001_init.sql](services/file-service/migrations/001_init.sql)) et `minio` (`:9000`).
-   - **Sécurité :** Binaire Go compilé statiquement dans une image `scratch` (`USER 1001:1001`), jetons de partage générés via `crypto/rand` (32 octets / 64 hex), vérification stricte de `recipient_email`.
+- **Purpose:** multipart and pre-signed MinIO upload orchestration, sharing link generation and validation, SHA-256 integrity tracking, and administrator activity logging.
+- **Endpoints:** `POST /files/initiate`, `POST /files/:id/presign-part`, `POST /files/:id/complete`, `POST /share`, `GET /download/:token`, `PATCH /download/:token/verify`, `GET/POST /upload`, `GET /admin/activity-logs`, `GET /health`, `GET /metrics`.
+- **Dependencies:** `app-db` (tables `files`, `share_links`, `download_logs`) and `minio:9000`.
 
-6. **Bases de données et stockage (`helm/auth-db/`, `helm/app-db/`, `helm/minio/`)**
-   - **`auth-db` :** PostgreSQL `15-alpine`, base `authdb`, PVC `1Gi`.
-   - **`app-db` :** PostgreSQL `15-alpine`, base `appdb`, PVC `1Gi` (partagée entre `app-service` et `file-service`).
-   - **`minio` :** Stockage objet S3, bucket `uploads`, PVC `5Gi`. En staging ([helm/minio/values-staging.yaml](helm/minio/values-staging.yaml)), un service `NodePort 30900` permet aux navigateurs d'exécuter les `PUT` pré-signés directement vers MinIO.
+### Persistence and Storage ([helm/auth-db/](helm/auth-db/), [helm/app-db/](helm/app-db/), [helm/minio/](helm/minio/))
+
+- `auth-db`: PostgreSQL (`authdb`, PVC `1Gi`).
+- `app-db`: PostgreSQL (`appdb`, PVC `1Gi`, shared by `app-service` and `file-service`).
+- `minio`: internal S3 storage (`uploads`, PVC `5Gi`), exposed in staging through `NodePort 30900` ([values-staging.yaml](helm/minio/values-staging.yaml)) to allow direct browser `PUT` requests.
 
 ---
 
-## 6. Architecture Kubernetes
+## 06. Kubernetes Architecture
 
-Le cluster **k3s** sépare les environnements par namespaces (`devsecops-staging` et `devsecops-prod`) et déploie chaque brique via **10 charts Helm indépendants** situés dans [helm/](helm/).
+The **k3s** cluster isolates environments using two separate namespaces (`devsecops-staging` and `devsecops-prod`) and deploys each component through **10 Helm charts** located in [helm/](helm/).
 
 ```mermaid
 flowchart TB
+    KYV["Kyverno ClusterPolicies (Enforce: Signature, Non-Root, CVE)"] -.->|Admission Control| NS
+
     subgraph NS["Namespace devsecops-prod / devsecops-staging"]
-        subgraph ING["Exposition externe unique"]
-            SVC_GW["Service gateway (NodePort 30080/30081)"] --> POD_GW["Pod gateway (:8080)"]
+        SVC_GW["Service gateway (NodePort 30080/30081)"] --> POD_GW["Gateway Pod (:8080)"]
+
+        subgraph APP_TIER["Application Services & Workloads (ClusterIP)"]
+            SVC_FE["frontend (:8080)"] --> POD_FE["Frontend Pod (UID 101)"]
+            SVC_AUTH["auth-service (:8001)"] --> POD_AUTH["auth-service Pod (UID 1001)"]
+            SVC_APP["app-service (:8002)"] --> POD_APP["app-service Pod (UID 1001)"]
+            SVC_FILE["file-service (:8003)"] --> POD_FILE["file-service Pod (UID 1001)"]
         end
 
-        subgraph WORKLOADS["Microservices & Frontend (ClusterIP)"]
-            SVC_FE["Service frontend (:8080)"] --> POD_FE["Pod frontend (UID 101, RO FS)"]
-            SVC_AUTH["Service auth-service (:8001)"] --> POD_AUTH["Pod auth-service (UID 1001, RO FS)"]
-            SVC_APP["Service app-service (:8002)"] --> POD_APP["Pod app-service (UID 1001, RO FS)"]
-            SVC_FILE["Service file-service (:8003)"] --> POD_FILE["Pod file-service (UID 1001, scratch)"]
-        end
-
-        subgraph DATA["Couche Données & Stockage (PVC)"]
-            SVC_ADB["Service auth-db (:5432)"] --> POD_ADB["Pod auth-db (PVC 1Gi)"]
-            SVC_APPDB["Service app-db (:5432)"] --> POD_APPDB["Pod app-db (PVC 1Gi)"]
-            SVC_MINIO["Service minio (:9000/:9001)"] --> POD_MINIO["Pod minio (PVC 5Gi)"]
+        subgraph DATA_TIER["Data & Persistent Storage"]
+            SVC_ADB["auth-db (:5432)"] --> POD_ADB["auth-db Pod + PVC 1Gi"]
+            SVC_APPDB["app-db (:5432)"] --> POD_APPDB["app-db Pod + PVC 1Gi"]
+            SVC_MINIO["minio (:9000)"] --> POD_MINIO["minio Pod + PVC 5Gi"]
         end
 
         POD_GW --> SVC_FE
@@ -240,212 +284,412 @@ flowchart TB
     end
 ```
 
-### Isolation et gouvernance Kubernetes
-- **Namespaces :** `devsecops-staging` (validation automatisée + DAST) et `devsecops-prod` (promotion manuelle). Les métriques sont collectées depuis le namespace `monitoring`.
-- **RBAC et ServiceAccounts ([helm/rbac/](helm/rbac/)) :** comptes dédiés `auth-service-sa`, `app-service-sa`, `file-service-sa`, `gateway-sa` avec `automountServiceAccountToken: false` et aucun `Role`/`RoleBinding` supplémentaire (moindre privilège validé dans [docs/security/rbac-validation.md](docs/security/rbac-validation.md)). Note : le déploiement `gateway` et les bases utilisent encore `default` (point d'amélioration identifié).
-- **NetworkPolicies ([helm/network-policies/](helm/network-policies/)) :** cloisonnement strict par défaut :
-  - `netpol-gateway` : ingress externe autorisé, egress limité à `frontend:8080`, `auth-service:8001`, `app-service:8002`, `file-service:8003` et DNS `kube-system:53`.
-  - `netpol-frontend` : ingress uniquement depuis `gateway:8080`, `egress: []` (aucun trafic sortant).
-  - `netpol-auth-service`, `netpol-app-service`, `netpol-file-service`, `netpol-databases`, `netpol-minio`, `netpol-prometheus` : flux strictement limités aux ports et pods légitimes.
-- **Secrets Kubernetes :** `gitlab-registry-auth`, `auth-db-secret`, `app-db-secret`, `jwt-secret`, `minio`, `file-service-secret` (créés dynamiquement par le pipeline à partir des variables protégées GitLab CI, jamais stockés en clair dans le dépôt).
+### Governance and Network Isolation
+
+- **Namespaces:** `devsecops-staging` (CI validation and DAST) and `devsecops-prod` (manual promotion). Prometheus manifests target the `monitoring` namespace.
+- **Helm charts:** `auth-db`, `app-db`, `minio`, `auth-service`, `app-service`, `file-service`, `frontend`, `gateway`, `network-policies`, and `rbac`.
+- **NetworkPolicies ([helm/network-policies/](helm/network-policies/)):** 9 policies (defined across 8 template files) restricting L3/L4 traffic:
+  - `netpol-frontend`: ingress only from `gateway:8080`, with `egress: []` (no outbound traffic).
+  - `netpol-gateway`: external ingress and egress restricted to application service ports and DNS (`kube-system:53`).
+  - `netpol-auth-service`, `netpol-app-service`, `netpol-file-service`, `netpol-auth-db`, `netpol-app-db`, `netpol-minio`, and `netpol-allow-prometheus-scrape`: traffic restricted to legitimate peers.
+- **ServiceAccounts and RBAC ([helm/rbac/](helm/rbac/)):** dedicated accounts `auth-service-sa`, `app-service-sa`, `file-service-sa`, and `gateway-sa`, configured with `automountServiceAccountToken: false` and no additional `Role`/`RoleBinding` resources ([rbac-validation.md](docs/security/rbac-validation.md)).
+  *Note: the `gateway`, `auth-db`, and `app-db` deployments still use the `default` ServiceAccount.*
+- **Kyverno admission control ([kyverno/](kyverno/)):** three `ClusterPolicy` resources in `Enforce` mode validate Cosign signatures, non-root execution, and the absence of Trivy `CRITICAL` vulnerability annotations.
 
 ---
 
-## 7. Sécurité applicative
+## 07. Application Security
 
-| Mécanisme | Implémentation vérifiée | Risque réduit | État |
-|---|---|---|---|
-| **Authentification JWT** | Algorithme figé `HS256`, secret ≥ 32 caractères obligatoire au démarrage, claims `exp` et `sub` requis | Usurpation de session, attaque `alg: none`, jetons perpétuels | **Implémenté** |
-| **Expiration des tokens** | Durée de vie fixée à `15 minutes` dans `auth-service` | Réduction de la fenêtre d'exploitation en cas de vol de jeton | **Implémenté** |
-| **RBAC fail-closed** | `normalize_role` n'accorde `admin` que sur égalité exacte `"admin"`, rôle relu en base sur `auth-service` | Élévation de privilèges à l'inscription ou via jeton périmé | **Implémenté** |
-| **Contrôle de propriété** | Requêtes filtrées par `owner_email = email` (`/items`, `/share`) | IDOR (*Insecure Direct Object Reference*) | **Implémenté** |
-| **Restriction destinataire** | `isAuthorizedRecipient()` compare en base `recipient_email` avec l'e-mail du JWT authentifié | Téléchargement d'un lien partagé par un autre utilisateur authentifié | **Implémenté** |
-| **Intégrité SHA-256** | Empreinte enregistrée côté serveur et vérifiée côté client avant appel `PATCH /download/:token/verify` | Corruption ou altération silencieuse d'un fichier stocké/transmis | **Implémenté** |
-| **Protection des logs** | Journalisation JSON sans mot de passe/jeton ; `map $request_uri $loggable_uri` masque `/download/<token>` | Divulgation de jetons de partage dans les journaux | **Implémenté** |
-| **En-têtes HTTP de sécurité** | `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, `CSP` | Clickjacking, MIME sniffing, XSS, fuite de référent | **Implémenté** |
-| **Limitation de débit** | `limit_req_zone` Nginx (`5r/m` login, `30r/m` API en prod ; rehaussé uniquement en staging pour ZAP) | Force brute sur `/auth/token` et déni de service applicatif | **Implémenté** |
-| **Révocation immédiate inter-services** | `app-service` et `file-service` valident le JWT de manière stateless sans interroger `auth-service` | Un jeton reste valide jusqu'à 15 min après désactivation du compte | **Limite connue** |
+| Security Control | Verified Implementation |
+|---|---|
+| **JWT and Expiration** | Fixed `HS256` algorithm, `JWT_SECRET_KEY` of at least 32 characters required at startup, mandatory `exp` and `sub` claims (`jwt.WithExpirationRequired()` in Go), and a 15-minute token lifetime. |
+| **Fail-Closed RBAC** | `normalize_role()` grants `admin` only on an exact `"admin"` match; roles are reloaded from PostgreSQL on sensitive `auth-service` routes; `RequireAdmin()` middleware in `file-service`. |
+| **Ownership Validation** | Queries filtered by `owner_email` extracted from the authenticated JWT `sub` claim (`/items`, `/share`), preventing IDOR vulnerabilities. |
+| **Recipient Restriction** | `isAuthorizedRecipient()` compares the database `recipient_email` with the authenticated user's email before allowing `GET /download/:token`. |
+| **Pre-Signed URLs** | File transfers are performed directly between the browser and MinIO using temporary URLs generated server-side. |
+| **SHA-256 Integrity** | Fingerprint recorded during upload, recalculated in the browser (`js-sha256`), and validated through `PATCH /download/:token/verify`. |
+| **Log Protection** | Application logs use JSON without passwords or tokens; Nginx masks `/download/<token>` through `map $request_uri $loggable_uri` → `"/download/[REDACTED]"`. |
+| **HTTP Headers and CSP** | `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store`, `server_tokens off`, and a strict Content Security Policy for the React SPA. |
+| **Rate Limiting** | Nginx `limit_req_zone`: `5r/m` on `/auth/token` and `30r/m` on production APIs ([values.yaml](helm/gateway/values.yaml)); thresholds increased in staging only for ZAP scans ([staging.yaml](helm/environments/staging.yaml)). |
 
 ---
 
-## 8. Approche DevSecOps et CI/CD
+## 08. DevSecOps CI/CD Pipeline
 
-### Cycle de vie DevSecOps (de la conception à la production)
-
-```mermaid
-flowchart LR
-    CONC["Conception & Modélisation des menaces (RBAC, STRIDE)"] --> DEV["Développement sécurisé (FastAPI, Go, React)"]
-    DEV --> CI["Intégration & Analyses Statiques (Tests, Gitleaks, Semgrep, Bandit, Checkov)"]
-    CI --> BUILD["Build Rootless & Scan Images (BuildKit, Trivy)"]
-    BUILD --> SIGN["Chaîne de confiance (Cosign Sign & Verify)"]
-    SIGN --> STG["Déploiement Staging & DAST (Helm k3s, ZAP Complet & OpenAPI)"]
-    STG --> PROD["Promotion Production & Admission (Kyverno Enforce, k3s)"]
-    PROD --> MON["Supervision Continue (Prometheus, Falco, DefectDojo)"]
-```
-
-### Pipeline GitLab CI/CD
-
-Le pipeline défini dans [.gitlab-ci.yml](.gitlab-ci.yml) orchestre **9 stages** séquentiels et bloquants sur la branche protégée par défaut.
+The [.gitlab-ci.yml](.gitlab-ci.yml) file defines **9 sequential stages** and **15 jobs**, executed on a clean repository clone (`GIT_STRATEGY: clone`).
 
 ```mermaid
 flowchart TD
-    DEV["1. Développement & Commit Git"] --> CI["2. Déclenchement GitLab CI/CD (GIT_STRATEGY: clone)"]
-    CI --> T1["Stage test: startup-and-jwt + generate-openapi"]
-    T1 --> S1["Stage security: gitleaks, semgrep, bandit, trivy-deps, checkov-helm"]
-    S1 -->|Succès| B1["Stage build: buildkit-images (4 images rootless)"]
-    B1 --> SC1["Stage scan-images: Trivy HIGH/CRITICAL sur 4 images"]
-    SC1 -->|0 CVE HIGH/CRITICAL| SG1["Stage sign: sign-images (Cosign + digest)"]
-    SG1 --> V1["Stage verify: verify-images (cosign verify)"]
-    V1 --> D1["Stage deploy: deploy-staging (Helm k3s)"]
-    D1 --> DAST1["Stage security-dast: dast-staging + zap-api-staging"]
-    DAST1 -->|0 FAIL bloquant| P1["Stage promote: deploy-production (Manuel)"]
+    S1["1. test<br/>startup-and-jwt | generate-openapi"] --> S2["2. security<br/>gitleaks | semgrep | bandit | trivy-deps | checkov-helm"]
+    S2 --> S3["3. build<br/>buildkit-images (4 rootless images)"]
+    S3 --> S4["4. scan-images<br/>scan-images (Trivy HIGH/CRITICAL)"]
+    S4 --> S5["5. sign<br/>sign-images (Cosign by digest)"]
+    S5 --> S6["6. verify<br/>verify-images (cosign verify)"]
+    S6 --> S7["7. deploy<br/>deploy-staging (Helm k3s)"]
+    S7 --> S8["8. security-dast<br/>dast-staging | zap-api-staging"]
+    S8 --> S9["9. promote<br/>deploy-production (Manual)"]
 ```
 
-### Catalogue des jobs du pipeline (`.gitlab-ci.yml`)
+### Stages and Jobs
 
-| Job | Stage | Outil(s) | Objectif & Critère d'échec | Artefacts |
-|---|---|---|---|---|
-| `startup-and-jwt` | `test` | Python 3.12, `pytest`/scripts | Exécute `test_jwt.py`, `test_roles.py`, `test_ownership.py`. Échec si une assertion échoue. | — |
-| `generate-openapi` | `test` | Python 3.12, `make-openapi.py` | Génère et valide `openapi.json` à partir des apps FastAPI. | `openapi.json` |
-| `gitleaks` | `security` | Gitleaks `v8.30.1` | Détecte tout secret dans le dépôt et l'historique (`--exit-code 1`). | `gitleaks-report.json` |
-| `semgrep` | `security` | Semgrep `1.183.0` | Analyse SAST (`p/security-audit`, `p/owasp-top-ten`) sur `services/` (`--severity ERROR --error`). | `semgrep-report.json` |
-| `bandit` | `security` | Bandit `1.9.4` | Analyse statique de sécurité Python sur `services/`. | `bandit-report.json` |
-| `trivy-deps` | `security` | Trivy `0.76.1` | Scanne les dépendances de `services/` ; échoue sur `HIGH,CRITICAL` corrigeables. | `trivy-deps-report.json` |
-| `checkov-helm` | `security` | Checkov `3.4.5` | Audite les charts `helm/` selon `.checkov.yaml` (`--framework helm`). | — |
-| `buildkit-images` | `build` | BuildKit `v0.34.1-rootless` | Construit et pousse `auth-service`, `app-service`, `file-service`, `frontend` tagués `$CI_COMMIT_SHA`. | `*-metadata.json` |
-| `scan-images` | `scan-images` | Trivy `0.76.1` | Scanne les 4 images poussées par digest ; échoue si CVE `HIGH,CRITICAL` corrigeable. | `trivy-*-image-report.json` |
-| `sign-images` | `sign` | Cosign (`alpine:edge`) | Vérifie `cosign.pub`, signe les 4 digests avec `COSIGN_PRIVATE_KEY` (`--tlog-upload=false`). | `signed-images.env` |
-| `verify-images` | `verify` | Cosign (`alpine:edge`) | Vérifie cryptographiquement les 4 signatures avant tout déploiement (`allow_failure: false`). | `verified-images.env` |
-| `deploy-staging` | `deploy` | Helm `3.17.3`, `kubectl` | Déploie secrets, DBs, MinIO, RBAC, NetworkPolicies, les 4 services par digest et Gateway. | `staging.env` |
-| `dast-staging` | `security-dast` | OWASP ZAP `stable` | `zap-full-scan.py` authentifié (`zap-auth-hook.py`) ; échoue si `FAIL` (`1`) ou `WARN` (`2`). | `zap-reports/` |
-| `zap-api-staging` | `security-dast` | OWASP ZAP `stable` | `zap-api-scan.py` basé sur `openapi.json` (`-I` tolère WARN, échoue sur FAIL). | `zap-api-reports/` |
-| `deploy-production` | `promote` | Helm `3.17.3`, `kubectl` | Déploiement manuel (`when: manual`) des 4 services par digest dans `devsecops-prod`. | — |
+- **`test`**
+  - `startup-and-jwt`: executes `test_jwt.py`, `test_roles.py`, and `test_ownership.py` (`tests/jwt/test_refresh.py` is available locally and not yet wired into this CI job).
+  - `generate-openapi`: generates `openapi.json` using [make-openapi.py](tests/security/make-openapi.py) for OpenAPI DAST scanning.
+- **`security`**
+  - `gitleaks` (`v8.30.1`): scans the full Git history using [.gitleaks.toml](.gitleaks.toml) and blocks on any finding (`--exit-code 1`), with 4 documented test-fixture exceptions in [.gitleaksignore](.gitleaksignore).
+  - `semgrep` (`1.183.0`): performs SAST (`p/security-audit`, `p/owasp-top-ten`) on `services/` and `frontend/src/`, blocking on `ERROR`-severity findings (`--severity ERROR --error`).
+  - `bandit` (`1.9.4`): performs Python static analysis on `services/` (generates JSON report then fails on findings).
+  - `trivy-deps` (`0.76.1`): scans `services/` and `frontend/`, blocking fixable `HIGH` and `CRITICAL` vulnerabilities (`--ignore-unfixed --exit-code 1`).
+  - `checkov-helm` (`3.4.5`): audits `helm/` (`--framework helm`) using 16 documented `skip-check` rules in [.checkov.yaml](.checkov.yaml).
+- **`build`**
+  - `buildkit-images` (`moby/buildkit:v0.34.1-rootless`): builds and pushes `auth-service`, `app-service`, `file-service`, and `frontend` images to the GitLab Container Registry.
+- **`scan-images`**
+  - `scan-images` (`Trivy 0.76.1`): scans the four pushed images by SHA-256 digest and blocks fixable `HIGH` and `CRITICAL` vulnerabilities (`--ignore-unfixed --exit-code 1`).
+- **`sign` and `verify`**
+  - `sign-images`: signs all four image digests using `COSIGN_PRIVATE_KEY` (`--tlog-upload=false`).
+  - `verify-images`: cryptographically verifies all four signatures using `cosign.pub` (`allow_failure: false`).
+- **`deploy` and `security-dast`**
+  - `deploy-staging` (`Helm 3.17.3`): deploys signed image digests to `devsecops-staging`.
+  - `dast-staging` (`zap-full-scan.py` with [zap-auth-hook.py](tests/security/zap-auth-hook.py)) and `zap-api-staging` (`zap-api-scan.py` against `openapi.json`): tolerate ZAP `WARN` codes via `-I` and enforce blocking through [check-zap-report.py](tests/security/check-zap-report.py) on `CRITICAL` alerts or `HIGH` alerts with `High`/`Confirmed` confidence.
+- **`promote`**
+  - `deploy-production`: manual deployment (`when: manual`), restricted to the protected default branch, deploying all four verified digests to `devsecops-prod`.
 
 ---
 
-## 9. Sécurité de la chaîne d'approvisionnement logicielle
+## 09. Software Supply Chain Security
 
-La chaîne d'approvisionnement garantit que seul un artefact construit par la CI, exempt de vulnérabilité bloquante et signé avec la clé du projet peut être déployé en production.
+The software supply chain protects artifact integrity from the Git commit to runtime execution on k3s:
+
+1. **Rootless builds:** BuildKit (`v0.34.1-rootless`) builds images without a privileged Docker daemon.
+2. **Minimal non-root images:**
+   - `auth-service` and `app-service`: final `FROM scratch` stage running as `USER 1001`, without `pip`, `setuptools`, or `wheel`.
+   - `file-service`: static Go binary (`CGO_ENABLED=0`) on `FROM scratch`, running as `USER 1001:1001`.
+   - `frontend`: multi-stage `node:20-alpine` → `nginx:alpine`, configured for `UID 101` and a read-only filesystem.
+3. **Immutable digest identification:** Helm charts receive only `image.digest=sha256:...`, never mutable tags during CI deployment.
+4. **Blocking vulnerability scanning:** Trivy blocks fixable `HIGH` or `CRITICAL` vulnerabilities before signing.
+5. **Cosign signing and verification:** every image digest is signed and verified in CI before deployment using `cosign.pub`.
+6. **Kyverno admission enforcement (`Enforce`):**
+   - [verify-image-signature.yaml](kyverno/verify-image-signature.yaml): requires a valid Cosign signature (`verifyDigest: true`) in `devsecops-prod` and `devsecops-staging`.
+   - [require-non-root.yaml](kyverno/require-non-root.yaml): enforces `runAsNonRoot: true` and `allowPrivilegeEscalation: false`.
+   - [block-vulnerable-images.yaml](kyverno/block-vulnerable-images.yaml): rejects production Pods annotated with `trivy.aquasec.com/critical-count > 0`.
+
+---
+
+## 10. Security Monitoring
+
+Security monitoring covers application performance, Kubernetes infrastructure health, and runtime threat detection.
+
+The architecture distinguishes between components configured in this repository and an **external SOC environment running on a separate machine**.
+
+### 10.1 Monitoring Configurations in This Repository
+
+The following configurations target the k3s environment:
+
+#### Prometheus ([monitoring/prometheus/](monitoring/prometheus/))
+
+- [servicemonitor-microservices.yaml](monitoring/prometheus/servicemonitor-microservices.yaml): collects `/metrics` every `15s` in `devsecops-prod` from services carrying the `monitored: "true"` label.
+- [alert-rules.yaml](monitoring/prometheus/alert-rules.yaml): defines:
+  - `HighAuthFailureRate`: more than `0.5 req/s` HTTP `401` responses on `/auth/token` for 2 minutes.
+  - `PodCrashLooping`.
+  - `ServiceDown`.
+
+#### Falco ([falco/custom-rules.yaml](falco/custom-rules.yaml))
+
+Four custom rules are versioned for the `falco-rules` ConfigMap. The Falco Helm deployment itself is external to this repository.
+
+- `Shell Spawned in Container` (`CRITICAL`).
+- `Read Sensitive File in Container` (`WARNING`).
+- `Unexpected Outbound Network Connection` (`WARNING` in `devsecops-prod`).
+- `Write to /tmp in Container` (`WARNING` in `devsecops-prod`).
+
+### 10.2 Grafana Observability Dashboard
+
+The Grafana dashboard provides a centralized view of Kubernetes infrastructure health, system resources, runtime security events, and DocVault HTTP performance.
+
+It uses Prometheus as its data source and contains four panels:
+
+1. **Kubernetes Workload Health:** Kubernetes Pod status (Running, Pending, and Failed).
+2. **Infrastructure Resources:** CPU and RAM utilization of the Kubernetes node.
+3. **Falco Runtime Security:** events detected by Falco rules, providing visibility into observed container activity.
+4. **DocVault HTTP Traffic & Latency:** HTTP request throughput and average latency for the `auth-service` and `app-service` microservices.
+
+![Grafana — DocVault DevSecOps Observability Dashboard](docs/screenshots/grafana-docvault-observability.png)
+
+*Figure — DocVault DevSecOps monitoring overview using Grafana and Prometheus.*
+
+### 10.3 External SOC Integration — Runtime Security and Incident Response
+
+In addition to the DevSecOps monitoring stack, this project demonstrates how runtime security events generated by Falco can be handled by an **independent Security Operations Center (SOC)**.
+
+**The SOC runs on a separate machine and is not part of the DocVault Kubernetes deployment.** This separation reflects two complementary environments:
+
+- **DocVault / k3s environment:** hosts the application, Kubernetes workloads, Prometheus, Grafana, and Falco.
+- **External SOC environment:** provides centralized security monitoring, incident management, workflow automation, and notifications.
+
+The SOC environment uses the following components:
+
+| Component | Role |
+|---|---|
+| **Falco** | Detects suspicious runtime activity in Kubernetes containers. |
+| **Wazuh** | Centralizes and analyzes security alerts received from the monitored environment. |
+| **TheHive** | Supports incident creation, investigation, and tracking. |
+| **n8n** | Orchestrates security workflows and automates selected response steps. |
+| **Gmail** | Delivers email notifications for security alerts. |
+
+#### Logical Integration Flow
+
+The following diagram illustrates the demonstrated security monitoring and incident response workflow. It represents the logical relationship between the two environments, not a single deployment.
 
 ```mermaid
 flowchart LR
-    SRC["Code source Git"] --> BK["BuildKit Rootless"]
-    BK --> IMG["Images Docker + Digests SHA-256"]
-    IMG --> REG["GitLab Container Registry"]
-    REG --> TRIVY["Trivy Scan (HIGH/CRITICAL bloquant)"]
-    TRIVY --> COSIGN["Cosign Sign (Clé privée CI)"]
-    COSIGN --> VERIF["Cosign Verify (cosign.pub)"]
-    VERIF --> KYV["Kyverno Admission (verify-image-signature)"]
-    KYV --> K8S["Déploiement k3s par Digest"]
+    subgraph K8S["Environment 1 — DocVault / k3s"]
+        PODS["Kubernetes Workloads"]
+        FALCO["Falco Runtime Detection"]
+        PODS --> FALCO
+    end
+
+    subgraph SOC["Environment 2 — External SOC (Separate Machine)"]
+        WAZUH["Wazuh SIEM"]
+        THEHIVE["TheHive Incident Management"]
+        N8N["n8n SOAR Workflow"]
+        EMAIL["Gmail Notifications"]
+
+        WAZUH --> THEHIVE
+        WAZUH --> N8N
+        N8N --> EMAIL
+    end
+
+    FALCO -->|"Security Alert Forwarding"| WAZUH
 ```
 
-### Contrôles d'admission Kyverno ([kyverno/](kyverno/))
-1. **[verify-image-signature.yaml](kyverno/verify-image-signature.yaml) (`Enforce`) :** vérifie la signature Cosign à l'aide de la clé publique embarquée pour toute image `registry.gitlab.com/ramzy.romdhan/devsecops-k3s-platform/*` dans `devsecops-prod` et `devsecops-staging` (`verifyDigest: true`).
-2. **[require-non-root.yaml](kyverno/require-non-root.yaml) (`Enforce`) :** impose `runAsNonRoot: true` et `allowPrivilegeEscalation: false` sur les Pods de `devsecops-prod` et `devsecops-staging`.
-3. **[block-vulnerable-images.yaml](kyverno/block-vulnerable-images.yaml) (`Enforce`) :** bloque dans `devsecops-prod` les Pods portant une annotation `trivy.aquasec.com/critical-count > 0`.
+*Note: the diagram represents the demonstrated integration path. The actual communication mechanisms and workflow triggers depend on the deployed configuration.*
 
-> **Preuve d'exécution :** Les événements d'admission enregistrés dans [docs/evidence/signature-enforcement/production-events.txt](docs/evidence/signature-enforcement/production-events.txt) montrent le rejet effectif de pods de test non signés (`pod/sig-unsigned-probe`, `sig-unsigned-audit` : `no signatures found`) tandis que les pods signés sont planifiés et exécutés ([production-pods.txt](docs/evidence/signature-enforcement/production-pods.txt)).
+#### Falco Alerts in Wazuh
+
+Falco runtime alerts can be forwarded to the external Wazuh environment for centralized security monitoring and analysis.
+
+![Falco Alerts in Wazuh](docs/screenshots/falco-wazuh-alerts.png)
+
+*Figure — Falco-related security alerts displayed in the Wazuh monitoring interface.*
+
+#### Incident Management with TheHive
+
+TheHive provides an incident management interface for investigating and tracking security events handled by the SOC.
+
+![Falco Security Case in TheHive](docs/screenshots/case-thehive-falco.png)
+
+*Figure — A security case associated with a Falco alert in TheHive.*
+
+#### SOAR Workflow Automation with n8n
+
+n8n provides workflow orchestration for automating selected security operations and connecting the SOC components.
+
+![n8n Security Workflow](docs/screenshots/workflow-n8n.png)
+
+*Figure — n8n workflow used in the security alert handling process.*
+
+#### Email Alert Notifications
+
+Email notifications provide an additional notification channel for security events handled by the SOC workflow.
+
+![Falco Email Alert in Gmail](docs/screenshots/falco-email-alert-gmail.png)
+
+*Figure — Security alert notification received through Gmail.*
+
+### 10.4 External Components and Integration Boundaries
+
+The following components are external to this repository:
+
+- **DefectDojo** ([monitoring/defectdojo/](monitoring/defectdojo/)): shell scripts (`import-reports.sh`, `export-trivy-operator.sh`, `daily-sync.sh`) intended to push reports to an external DefectDojo instance (`~/defectdojo`). They require local `.dd-config` configuration and path alignment, and are not wired into the automated CI/CD pipeline.
+- **Trivy Operator (`trivy-system`):** deployed on the cluster and generating `VulnerabilityReport` resources (currently covering `frontend` and `gateway` in `devsecops-prod`).
+- **Wazuh, TheHive, and n8n:** operate in a separate SOC environment. Their deployment manifests, Wazuh decoders, and n8n workflow definitions are not maintained in this repository.
+
+The SOC integration is therefore documented as an external security monitoring and incident response capability, rather than as part of the DocVault application deployment.
 
 ---
 
-## 10. Détection et supervision de la sécurité
+## 11. Security Audit and Remediation
 
-### Composants versionnés dans le dépôt
-1. **Métriques et alertes Prometheus ([monitoring/prometheus/](monitoring/prometheus/)) :**
-   - [servicemonitor-microservices.yaml](monitoring/prometheus/servicemonitor-microservices.yaml) : collecte `/metrics` toutes les `15s` dans `devsecops-prod` pour les services labellisés `monitored: "true"`.
-   - [alert-rules.yaml](monitoring/prometheus/alert-rules.yaml) : définit trois règles d'alerte : `HighAuthFailureRate` (> 0.5 req/s HTTP 401 sur `/auth/token` pendant 2 min), `PodCrashLooping` et `ServiceDown`.
-2. **Détection runtime Falco ([falco/custom-rules.yaml](falco/custom-rules.yaml)) :**
-   4 règles personnalisées destinées au ConfigMap `falco-rules` :
+Security audits and incidents follow an **Before → Remediation → After-Fix Evidence** approach, documented in [docs/evidence/](docs/evidence/) and [docs/incidents/](docs/incidents/).
 
-| Règle Falco | Niveau | Description & Comportement détecté | Réponse attendue |
-|---|---|---|---|
-| `Shell Spawned in Container` | `CRITICAL` | Ouverture d'un shell (`shell_binaries`) dans un conteneur hors parents autorisés | Alerte critique d'intrusion (`mitre_execution`) |
-| `Read Sensitive File in Container` | `WARNING` | Lecture de `/etc/passwd`, `/etc/shadow` ou `/etc/sudoers` dans un conteneur | Alerte d'accès à un fichier sensible |
-| `Unexpected Outbound Network Connection` | `WARNING` | Connexion sortante dans `devsecops-prod` vers un port hors `(80, 443, 8080, 8443, 5432, 6379)` | Alerte de mouvement latéral ou exfiltration |
-| `Write to /tmp in Container` | `WARNING` | Écriture dans `/tmp` dans `devsecops-prod` par un processus autre que `python3`, `python`, `uvicorn` | Alerte d'altération du système de fichiers |
+### VULN-01 — JWT `exp` Claim Validation in `file-service`
 
-3. **Centralisation des vulnérabilités DefectDojo ([monitoring/defectdojo/](monitoring/defectdojo/)) :**
-   Scripts d'import des rapports (`import-reports.sh`, `export-trivy-operator.sh`, `daily-sync.sh`) vers une instance DefectDojo externe (configurée via `.dd-config` non versionné).
+- **Before:** the Go JWT middleware did not require the presence of the `exp` claim ([code-before.txt](docs/evidence/zap-audit/before/VULN-01-jwt/code-before.txt)).
+- **Fix:** added `jwt.WithExpirationRequired()` to the JWT validator ([code-after.txt](docs/evidence/zap-audit/after/VULN-01-jwt/code-after.txt)).
+- **Evidence:** [test-results.txt](docs/evidence/zap-audit/after/VULN-01-jwt/test-results.txt).
 
-### Clarification concernant Wazuh et n8n
-> **Note de traçabilité :** Bien que mentionnés dans le périmètre cible d'orientation, **Wazuh** (SIEM) et **n8n** (SOAR/webhooks) **ne sont pas présents dans ce dépôt Git** (aucun manifest Helm/Kubernetes, décodeur Wazuh ou workflow n8n n'y est versionné). Le flux représenté ci-dessous distingue la chaîne effectivement présente dans le dépôt de l'intégration externe éventuelle.
+### VULN-02 and VULN-03 — Recipient Authorization and Integrity Traceability
 
-```mermaid
-flowchart LR
-    APP["Microservices / Pods k3s"] -->|"/metrics :15s"| PROM["Prometheus (alert-rules.yaml)"]
-    APP -->|"Appels système noyau"| FALCO["Falco (custom-rules.yaml)"]
-    CI["Rapports CI Trivy / ZAP / Semgrep"] -->|"import-reports.sh"| DD["DefectDojo (Externe)"]
-    FALCO -.->|"Événements JSON (hors dépôt)"| EXT["SIEM / SOAR externe (non versionné ici)"]
+- **Before:** `/download/:token` did not verify the authenticated recipient's identity and did not record SHA-256 verification results ([VULN-02 before](docs/evidence/zap-audit/before/VULN-02-recipient/download-before.txt), [VULN-03 before](docs/evidence/zap-audit/before/VULN-03-integrity/download-before.txt)).
+- **Fix:** implemented `isAuthorizedRecipient()` and the `PATCH /download/:token/verify` endpoint ([download.go](services/file-service/internal/handler/download.go)).
+- **Evidence:** [download-test-after.txt](docs/evidence/zap-audit/after/VULN-02-recipient/download-test-after.txt) and [VULN-03 staging E2E results](docs/evidence/zap-audit/after/VULN-03-integrity/test-results.txt).
+
+### VULN-04 (ZAP DAST) — Incomplete Content Security Policy (`CSP: Failure to Define Directive with No Fallback`)
+
+- **Before:** the authenticated ZAP scan on `2026-11-19` flagged `CSP: Failure to Define Directive with No Fallback` (`Medium (High)`), documented in [AVANT-csp-2026-11-19.json](docs/evidence/zap/AVANT-csp-2026-11-19.json) and [AVANT-csp-2026-11-19.html](docs/evidence/zap/AVANT-csp-2026-11-19.html).
+- **Fix:** completed Gateway CSP directives (`base-uri 'none'`, `form-action 'self'`, `frame-ancestors 'none'`) in commit `53a3dad`.
+- **Evidence:** resolved in [2026-11-19-openapi-authenticated](docs/evidence/zap/after/2026-11-19-openapi-authenticated/README.md) (`0 FAIL`, CSP alert absent).
+
+### Trivy Image — `CVE-2026-97054` (`HIGH`) in Go `1.26.10`
+
+- **Before:** the `scan-images` job failed because of a vulnerability in `file-service` ([before/README.md](docs/evidence/trivy-image-scanning/before/README.md)).
+- **Fix:** updated the build image to `golang:1.26.11-alpine`.
+- **Evidence:** `0` fixable `HIGH`/`CRITICAL` vulnerabilities ([trivy-file-service-image-report.json](docs/evidence/trivy-image-scanning/after/trivy-file-service-image-report.json)).
+
+### OWASP ZAP OpenAPI and Kyverno Admission Enforcement
+
+- **ZAP OpenAPI (staging):** security header hardening resulted in `0 FAIL`, `2 WARN`, and `119 PASS` ([2026-11-19-openapi-authenticated](docs/evidence/zap/after/2026-11-19-openapi-authenticated/README.md)).
+  *Scan scope:* [zap-auth-hook.py](tests/security/zap-auth-hook.py) authenticates a single test user (`provision-dast-user.py`), and staging rate limits are elevated (`30000r/m` / `3000r/m`) for scan stability.
+- **Kyverno Enforcement:** unsigned Pods were effectively rejected (`no signatures found`), while signed Pods were successfully admitted ([production-events.txt](docs/evidence/signature-enforcement/production-events.txt), [production-pods.txt](docs/evidence/signature-enforcement/production-pods.txt)).
+
+### Incident Response Plan and Documented Incidents
+
+- **Incident Response Plan (IRP):** [incident-response-plan.md](docs/runbooks/incident-response-plan.md) formalizes preparation, detection, triage, containment, eradication, recovery, and post-mortem workflows using DocVault's existing tooling.
+- [INC-001](docs/incidents/INC-001.md): historical exposure of a test JWT in Git (`d6536ff`) → repository made private, `jwt-secret` rotated (`2026-11-07T15:07:08Z`), Git history purged (`d6536ff` absent, `gitleaks` clean across `134` commits), and blocking Gitleaks CI controls enforced.
+- [INC-002](docs/incidents/INC-002.md): Gitleaks false positives involving `curl-auth-header` and persistent runner state → switched to `GIT_STRATEGY: clone` and targeted `.gitleaksignore` entries based on fingerprints.
+
+### Specification Compliance Summary
+
+| Domain | Status | Primary Evidence |
+|---|---|---|
+| **CI/CD 9-Stage Pipeline & Gates** | Verified | [.gitlab-ci.yml](.gitlab-ci.yml) |
+| **Supply Chain (BuildKit, Cosign, Kyverno)** | Verified | [kyverno/](kyverno/), [signature-enforcement](docs/evidence/signature-enforcement/) |
+| **Network Isolation & Non-Root** | Verified (9 NetPols) | [helm/network-policies/](helm/network-policies/), [rbac-validation.md](docs/security/rbac-validation.md) |
+| **Audit Remediations (`VULN-01`–`04`, CVE)** | Verified Before/After | [zap-audit/](docs/evidence/zap-audit/), [zap/](docs/evidence/zap/) |
+| **Incident Response & Post-Mortems** | Verified | [incident-response-plan.md](docs/runbooks/incident-response-plan.md), [docs/incidents/](docs/incidents/) |
+| **Runtime Detection & External SOC** | Partial (Cluster Falco active; SOC external) | [falco/custom-rules.yaml](falco/custom-rules.yaml), [docs/screenshots/](docs/screenshots/) |
+| **DefectDojo & Full Trivy Operator** | Partial (Instance up; scripts unconfigured) | [monitoring/defectdojo/](monitoring/defectdojo/) |
+
+---
+
+## 12. Application Screenshots
+
+### Login
+
+![Login](docs/screenshots/login.png)
+
+### Dashboard
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+### Upload
+
+![Upload](docs/screenshots/upload.png)
+
+### Document Sharing
+
+![Document Sharing](docs/screenshots/document-sharing.png)
+
+### Profile
+
+![Profile](docs/screenshots/profile.png)
+
+### Admin Users
+
+![Admin Users](docs/screenshots/admin-users.png)
+
+### Activity Logs
+
+![Activity Logs](docs/screenshots/activity-logs.png)
+
+---
+
+## 13. Project Structure
+
+```text
+devsecops-k3s-platform/
+├── .checkov.yaml                       # Checkov Helm rules and exclusions
+├── .env.example                        # Required Docker Compose variables
+├── .gitleaks.toml / .gitleaksignore    # Gitleaks configuration and exceptions
+├── .gitlab-ci.yml                      # DevSecOps pipeline (9 stages, 15 jobs)
+├── cosign.pub                          # Cosign public key for verification
+├── docker-compose.yml                  # Local orchestration (DBs, MinIO, APIs, Gateway)
+├── docs/
+│   ├── design/rbac.md                  # RBAC model specification and limitations
+│   ├── evidence/                       # ZAP, Trivy, Kyverno, and RBAC evidence
+│   ├── incidents/                      # INC-001 and INC-002 post-mortems
+│   ├── runbooks/                       # promote-admin.md & incident-response-plan.md
+│   ├── screenshots/                    # Application, monitoring, and SOC screenshots
+│   └── security/rbac-validation.md     # kubectl auth can-i validation
+├── falco/
+│   └── custom-rules.yaml               # 4 custom Falco runtime detection rules
+├── frontend/
+│   ├── Dockerfile                      # Node 20 → Nginx Alpine non-root build
+│   ├── nginx.conf                      # Static SPA configuration
+│   ├── package.json                    # React 18, TypeScript, Vite, Tailwind, js-sha256
+│   └── src/                             # Pages, contexts, hooks, API services
+├── gateway/
+│   └── nginx.conf                      # Nginx Gateway configuration (Docker Compose)
+├── helm/
+│   ├── app-db/ & auth-db/              # PostgreSQL 15 charts + PVC 1Gi
+│   ├── app-service/ & auth-service/    # FastAPI microservice charts
+│   ├── file-service/                   # Go microservice chart
+│   ├── frontend/                       # Frontend SPA chart (ClusterIP :8080)
+│   ├── gateway/                        # Nginx Gateway chart (NodePort 30080/30081)
+│   ├── minio/                          # MinIO chart + PVC 5Gi
+│   ├── network-policies/               # 9 L3/L4 NetworkPolicies (8 templates)
+│   ├── rbac/                           # 4 ServiceAccounts (automountServiceAccountToken: false)
+│   └── environments/staging.yaml       # Helm overrides for devsecops-staging
+├── kyverno/                            # 3 Enforce ClusterPolicies (Cosign, non-root, Trivy)
+├── monitoring/
+│   ├── defectdojo/                     # Scripts for importing reports into external DefectDojo
+│   └── prometheus/                     # ServiceMonitor and PrometheusRule
+├── services/
+│   ├── auth-service/                   # FastAPI: authentication, JWT, RBAC, admin users
+│   ├── app-service/                    # FastAPI: /items, /admin/items
+│   └── file-service/                   # Go/Gin: MinIO, sharing, SHA-256, activity logs
+└── tests/
+    ├── e2e/upload-flow.sh               # End-to-end upload and sharing test
+    ├── jwt/                             # test_jwt.py, test_refresh.py
+    ├── rbac/                            # test_roles.py, test_ownership.py, auth-smoke.sh
+    └── security/                        # make-openapi.py, zap-auth-hook.py, test-ssrf.sh
 ```
 
 ---
 
-## 11. Tests et validation
+## 14. Installation and Configuration
 
-| Test | Objectif | Commande ou méthode | Résultat attendu |
-|---|---|---|---|
-| **Tests JWT** | Vérifier rejet `alg: none`, `exp` manquant, signature altérée | `python tests/jwt/test_jwt.py` | Tous les cas passent (code 0) |
-| **Tests RBAC** | Vérifier `normalize_role`, refus non-admin, rôle lu en base | `python tests/rbac/test_roles.py` | Tous les cas passent (code 0) |
-| **Tests propriété** | Vérifier isolation des ressources par `owner_email` | `python tests/rbac/test_ownership.py` | Tous les cas passent (code 0) |
-| **Smoke RBAC DB** | Tester migration idempotente et course entre 2 admins | `bash tests/rbac/auth-smoke.sh` | 21 contrôles OK ([preuve](docs/evidence/rbac-smoke-2026-11-15.txt)) |
-| **Tests Go (`file-service`)** | Vérifier middleware JWT et `isAuthorizedRecipient` | `cd services/file-service && go test ./...` | `PASS` sur `middleware` et `handler` |
-| **Build Frontend** | Vérifier compilation TypeScript et bundle Vite | `cd frontend && npm ci && npm run build` | `dist/` généré sans erreur TS |
-| **Tests E2E & SSRF** | Tester flux complet d'upload et protection SSRF | `tests/e2e/upload-flow.sh`, `tests/security/test-ssrf.sh` | Code 0 contre environnement actif |
-| **DAST ZAP Complet & API** | Scanner l'application et l'OpenAPI en staging | Jobs `dast-staging` et `zap-api-staging` | 0 alerte `FAIL` bloquante |
+### Prerequisites
 
----
+- **Local environment:** Docker Engine + Docker Compose v2, Node.js 20+, Python 3.12+, Go 1.26+.
+- **Target cluster:** k3s, `kubectl`, Helm `3.17+`, and Kyverno installed on the cluster.
 
-## 12. Audit de sécurité et démarche avant/après
+### 1. Clone and Configure the Repository
 
-Une démarche d'audit itérative (**État initial → Exploitation contrôlée → Remédiation → Preuve après correction**) est documentée dans [docs/evidence/](docs/evidence/) et [docs/incidents/](docs/incidents/).
-
-| ID / Domaine | Vulnérabilité / Constat | Risque | Correction appliquée | Preuve dans le dépôt |
-|---|---|---|---|---|
-| **VULN-01** | Validation JWT Go n'exigeant pas explicitement le claim `exp` | Acceptation de jetons sans expiration | Ajout de `jwt.WithExpirationRequired()` dans `file-service` | [code-before](docs/evidence/zap-audit/before/VULN-01-jwt/code-before.txt) → [test-results](docs/evidence/zap-audit/after/VULN-01-jwt/test-results.txt) |
-| **VULN-02** | Téléchargement `/download/:token` ne vérifiant pas l'identité du destinataire | Accès au document par tout utilisateur possédant le jeton | Vérification `isAuthorizedRecipient(recipientEmail, authenticatedEmail)` | [download-before](docs/evidence/zap-audit/before/VULN-02-recipient/download-before.txt) → [test-results](docs/evidence/zap-audit/after/VULN-02-recipient/test-results.txt) |
-| **VULN-03** | Absence de traçabilité de vérification d'intégrité après téléchargement | Impossibilité de confirmer le contrôle SHA-256 | Endpoint `PATCH /download/:token/verify` + contrôle destinataire | [download-before](docs/evidence/zap-audit/before/VULN-03-integrity/download-before.txt) → [download.go](services/file-service/internal/handler/download.go) |
-| **Trivy Image** | `CVE-2026-97054` (`HIGH`) sur Go `1.26.10` dans `file-service` | Échec bloquant du pipeline (`scan-images`) | Mise à jour vers `golang:1.26.11-alpine` | [before](docs/evidence/trivy-image-scanning/before/README.md) → [after](docs/evidence/trivy-image-scanning/after/trivy-file-service-image-report.json) (0 HIGH/CRITICAL) |
-| **ZAP OpenAPI** | Scan authentifié sur staging (`http://192.168.1.150:30081`) | Détection d'en-têtes manquants ou erreurs API | Durcissement CSP & headers Gateway | [ZAP After](docs/evidence/zap/after/2026-11-19-openapi-authenticated/README.md) (`0 FAIL`, `119 PASS`) |
-| **INC-001 / INC-002** | Fuite historique de JWT de test et faux positifs `curl-auth-header` | Compromission potentielle de secret ou blocage CI | Rotation `jwt-secret`, `GIT_STRATEGY: clone`, `.gitleaksignore` ciblé | [INC-001](docs/incidents/INC-001.md), [INC-002](docs/incidents/INC-002.md) |
-
----
-
-## 13. Installation et configuration
-
-### Prérequis
-- **Local :** Docker Engine + Docker Compose v2, Node.js 20+, Python 3.12+, Go 1.26+.
-- **Cluster :** k3s, `kubectl`, Helm `3.17+`, Kyverno installé sur le cluster.
-
-### 1. Clonage et configuration locale (Docker Compose)
 ```bash
-git clone <URL_DU_DEPOT>
+git clone <REPOSITORY_URL>
 cd devsecops-k3s-platform
+cp .env.example .env
 ```
 
-Créer un fichier `.env` à la racine (ne jamais le commiter) avec des valeurs fictives de test :
+Set development-only values in `.env`. Never commit this file.
+
 ```env
-AUTH_DB_PASSWORD=<mot_de_passe_fictif_auth_db>
-APP_DB_PASSWORD=<mot_de_passe_fictif_app_db>
-JWT_SECRET_KEY=<chaine_aleatoire_minimum_32_caracteres>
-MINIO_ROOT_USER=<utilisateur_fictif_minio>
-MINIO_ROOT_PASSWORD=<mot_de_passe_fictif_minio>
+JWT_SECRET_KEY=<random_string_at_least_32_characters>
+AUTH_DB_PASSWORD=<auth_db_password>
+APP_DB_PASSWORD=<app_db_password>
+MINIO_ROOT_USER=<minio_username>
+MINIO_ROOT_PASSWORD=<minio_password>
 ```
 
-### 2. Démarrage local des services backend et Gateway
+### 2. Start the Backend Services and Gateway
+
 ```bash
 docker compose up --build -d
 curl -s http://127.0.0.1:8080/health
 ```
 
-### 3. Développement et build du Frontend
+### 3. Develop and Build the Frontend
+
 ```bash
 cd frontend
 npm ci
-npm run dev      # Serveur Vite local (proxy vers http://127.0.0.1:8080)
-npm run build    # Build de production dans frontend/dist/
+npm run dev      # Local Vite server (proxy to http://127.0.0.1:8080)
+npm run build    # TypeScript compilation + Vite bundle in frontend/dist/
 ```
 
-### 4. Validation locale des charts Helm
+### 4. Validate Helm Charts Locally
+
 ```bash
 helm lint helm/frontend
 helm lint helm/gateway
@@ -454,125 +698,110 @@ helm template gateway helm/gateway --values helm/environments/staging.yaml
 
 ---
 
-## 14. Déploiement et mise en production
+## 15. Deployment
 
-Le cycle de mise en production est entièrement piloté par GitLab CI/CD avec séparation stricte entre **Staging** et **Production** :
+Deployment to k3s is automated through GitLab CI/CD ([.gitlab-ci.yml](.gitlab-ci.yml)), with strict environment separation.
 
-| Aspect | Staging (`devsecops-staging`) | Production (`devsecops-prod`) |
-|---|---|---|
-| **Déclenchement** | Automatique après `verify-images` (branche protégée) | Manuel (`when: manual`) après succès de `zap-api-staging` |
-| **Exposition Gateway** | NodePort `30081` ([staging.yaml](helm/environments/staging.yaml)) | NodePort `30080` ([values.yaml](helm/gateway/values.yaml)) |
-| **Exposition MinIO** | NodePort `30900` ([values-staging.yaml](helm/minio/values-staging.yaml)) | ClusterIP interne uniquement |
-| **Rate limiting Gateway** | `30000r/m` API / `3000r/m` login (pour scans ZAP) | `30r/m` API / `5r/m` login |
-| **Images déployées** | Par digest SHA-256 signé Cosign | Par digest SHA-256 signé Cosign |
+### Staging (`devsecops-staging`)
 
-### Commandes de vérification sur le cluster k3s
+- **Trigger:** automatic after successful cryptographic verification in `verify-images`.
+- **Exposure:** Gateway on `NodePort 30081` ([staging.yaml](helm/environments/staging.yaml)); MinIO exposed through `NodePort 30900` ([values-staging.yaml](helm/minio/values-staging.yaml)).
+- **Rate limiting:** increased (`30000r/m` API / `3000r/m` login) only to allow OWASP ZAP scans.
+
+### Production (`devsecops-prod`)
+
+- **Trigger:** manual action (`when: manual`) on the protected default branch, after successful staging DAST scans.
+- **Exposure:** Gateway on `NodePort 30080` ([values.yaml](helm/gateway/values.yaml)); MinIO remains internal (`ClusterIP`).
+- **Rate limiting:** strict (`30r/m` API / `5r/m` login).
+- **Immutable deployment:** each chart is deployed using `helm upgrade --install ... --set-string image.digest="$DIGEST"`.
+
+### Cluster Verification Commands
+
 ```bash
-# Vérifier les pods, services et NetworkPolicies en staging ou production
 kubectl get pods,svc,networkpolicy -n devsecops-staging
-kubectl get deployments -n devsecops-prod
-
-# Vérifier les politiques Kyverno actives
+kubectl get deployments,pods -n devsecops-prod
 kubectl get clusterpolicy
-
-# Tester l'accès au Gateway (remplacer <NODE_IP> par l'IP du nœud k3s)
 curl -i http://<NODE_IP>:30081/health
 ```
 
 ---
 
-## 15. Structure du dépôt
+## 16. Testing and Validation
 
-```text
-devsecops-k3s-platform/
-├── .gitlab-ci.yml                  # Pipeline DevSecOps complet (9 stages)
-├── .checkov.yaml                   # Règles et exclusions Checkov Helm
-├── docker-compose.yml              # Orchestration locale des services
-├── cosign.pub                      # Clé publique Cosign pour vérification
-├── docs/
-│   ├── design/rbac.md              # Spécification et limites du modèle RBAC
-│   ├── evidence/                   # Preuves d'audit (ZAP, Trivy, Kyverno, RBAC)
-│   ├── incidents/                  # Post-mortems INC-001 et INC-002
-│   ├── runbooks/promote-admin.md   # Procédure manuelle de promotion admin SQL
-│   └── security/rbac-validation.md # Validation kubectl auth can-i
-├── falco/
-│   └── custom-rules.yaml           # 4 règles de détection runtime Falco
-├── frontend/
-│   ├── Dockerfile                  # Build multi-stage Node 20 → Nginx 1.27 non-root
-│   ├── nginx.conf                  # Configuration SPA statique
-│   ├── package.json                # Dépendances React / TypeScript / Vite
-│   └── src/                        # Pages, contextes, services API, utilitaires
-├── gateway/
-│   └── nginx.conf                  # Configuration Nginx Gateway (Docker Compose)
-├── helm/
-│   ├── app-db/ & auth-db/          # Charts PostgreSQL 15 + PVC 1Gi
-│   ├── app-service/ & auth-service/# Charts microservices FastAPI
-│   ├── file-service/               # Chart microservice Go
-│   ├── frontend/                   # Chart Frontend SPA (ClusterIP :8080)
-│   ├── gateway/                    # Chart Nginx Gateway (NodePort 30080/30081)
-│   ├── minio/                      # Chart stockage objet MinIO + PVC 5Gi
-│   ├── network-policies/           # Isolation réseau L3/L4 par pod
-│   ├── rbac/                       # ServiceAccounts sans montage de token
-│   └── environments/staging.yaml   # Surcharges Helm pour l'environnement staging
-├── kyverno/                        # ClusterPolicies (Cosign, non-root, Trivy)
-├── monitoring/
-│   ├── defectdojo/                 # Scripts d'import de rapports vers DefectDojo
-│   └── prometheus/                 # ServiceMonitor et PrometheusRule
-├── services/
-│   ├── auth-service/               # API FastAPI d'authentification et RBAC
-│   ├── app-service/                # API FastAPI métier (/items, /admin/items)
-│   └── file-service/               # API Go de transfert MinIO, partage et SHA-256
-└── tests/
-    ├── e2e/upload-flow.sh          # Test bout-en-bout d'upload et partage
-    ├── jwt/ & rbac/                # Tests unitaires et smoke RBAC
-    └── security/                   # Génération OpenAPI, hooks ZAP, SSRF
+The test suites available in the repository can be executed independently depending on the target scope.
+
+```bash
+# Python tests (JWT, refresh, RBAC, and ownership)
+python3 tests/jwt/test_jwt.py
+python3 tests/jwt/test_refresh.py
+python3 tests/rbac/test_roles.py
+python3 tests/rbac/test_ownership.py
+
+# Database RBAC smoke test (against an active environment)
+bash tests/rbac/auth-smoke.sh
+
+# Go unit tests (file-service: JWT middleware, recipient checks, activity logs)
+cd services/file-service && go test ./...
+
+# TypeScript validation and frontend build
+cd frontend && npx tsc --noEmit && npm run build
+
+# End-to-end and SSRF tests (against an active environment)
+bash tests/e2e/upload-flow.sh
+bash tests/security/test-ssrf.sh
 ```
 
----
-
-## 16. Exploitation et dépannage
-
-| Problème | Symptôme | Cause possible | Commandes de diagnostic & Solution |
-|---|---|---|---|
-| **Échec pipeline (`scan-images` / `trivy-deps`)** | Job rouge avec code `1` | CVE `HIGH` ou `CRITICAL` corrigeable détectée | Consulter `trivy-*-image-report.json` ; mettre à jour l'image de base ou la dépendance |
-| **Échec vérification Cosign** | `verify-images` échoue | Image non signée, clé publique incorrecte ou tag au lieu de digest | `cosign verify --key cosign.pub --insecure-ignore-tlog <IMAGE>@<DIGEST>` |
-| **Refus d'admission Kyverno** | Pod bloqué à la création (`PolicyViolation`) | Image non signée, `runAsNonRoot` absent ou annotation Trivy critique | `kubectl get events -n <NS> --sort-by=.lastTimestamp` ; déployer via digest signé |
-| **Pod en `CrashLoopBackOff`** | Redémarrages en boucle | Secret manquant (`JWT_SECRET_KEY` < 32 car.), DB injoignable, FS read-only | `kubectl logs -n <NS> deploy/<APP> --previous` et `kubectl describe pod` |
-| **Communication inter-services bloquée** | Timeout `502`/`504` depuis Gateway | `NetworkPolicy` manquante sur un port ou label de pod différent | Vérifier `helm/network-policies/templates/` et `kubectl get netpol -n <NS>` |
-| **Échec authentification JWT** | HTTP `401 Invalid token` | Jeton expiré (> 15 min) ou `jwt-secret` différent entre services | Vérifier l'alignement du secret `jwt-secret` sur `auth-service`, `app-service`, `file-service` |
-| **Échec stockage MinIO** | Erreur `PUT` navigateur ou `503` sur `/files/initiate` | `MINIO_PUBLIC_ENDPOINT` mal configuré ou CORS absent | Vérifier `file-service-secret` et le service `minio-public` (`30900`) en staging |
-| **Absence d'alertes Falco/Prometheus** | Aucune alerte visible | `ServiceMonitor` sans label `release: kube-prometheus-stack` ou Falco non déployé | `kubectl get servicemonitor,prometheusrule -n monitoring` |
+In CI/CD, DAST scans (`dast-staging` and `zap-api-staging`) dynamically validate the deployed staging environment before any production promotion.
 
 ---
 
-## 17. Résultats et apports du projet
+## 17. Troubleshooting
 
-- **Automatisation CI/CD complète :** chaîne de 9 stages couvrant tests unitaires, Gitleaks, Semgrep, Bandit, Trivy (dépendances et images), Checkov, BuildKit rootless, Cosign, déploiement k3s et double scan ZAP (complet + OpenAPI).
-- **Chaîne d'approvisionnement vérifiée :** déploiement exclusif par digest SHA-256 signé avec validation Kyverno prouvée sur le cluster ([docs/evidence/signature-enforcement/](docs/evidence/signature-enforcement/)).
-- **Remédiations prouvées :** résolution de `VULN-01` (JWT sans `exp`), `VULN-02` (contrôle destinataire), `VULN-03` (traçabilité SHA-256) et `CVE-2026-97054` (`0` vulnérabilité `HIGH`/`CRITICAL` sur `file-service` après mise à jour Go `1.26.11`).
-- **Durcissement Kubernetes avancé :** exécution non-root, systèmes de fichiers en lecture seule, `automountServiceAccountToken: false` et isolation réseau complète par `NetworkPolicy`.
+| Symptom | Likely Cause | Diagnosis and Resolution |
+|---|---|---|
+| **`scan-images` / `trivy-deps` failure** | Fixable `HIGH` or `CRITICAL` vulnerability | Check the `trivy-*-report.json` artifacts; update the base image or dependency. |
+| **`verify-images` failure** | Unsigned image or tag used instead of digest | Verify with `cosign verify --key cosign.pub --insecure-ignore-tlog <IMAGE>@<DIGEST>`. |
+| **Kyverno admission rejection** | `PolicyViolation` (signature, `runAsNonRoot`, or Trivy annotation) | Inspect `kubectl get events -n <NS> --sort-by=.lastTimestamp`; deploy using a signed digest. |
+| **Pod in `CrashLoopBackOff`** | `JWT_SECRET_KEY` shorter than 32 characters, unreachable DB, or read-only filesystem issue | Check `kubectl logs -n <NS> deploy/<APP> --previous` and `kubectl describe pod`. |
+| **Gateway `502` / `504`** | Blocking `NetworkPolicy` or missing label | Check `kubectl get netpol -n <NS>` and [helm/network-policies/templates/](helm/network-policies/templates/). |
+| **HTTP `401 Invalid token`** | JWT expired (> 15 minutes) or `jwt-secret` mismatch | Check that `jwt-secret` is aligned across `auth-service`, `app-service`, and `file-service`. |
+| **MinIO upload failure (`PUT` / `503`)** | Incorrect `MINIO_PUBLIC_ENDPOINT` or missing CORS configuration | Check `file-service-secret` and `minio-public` (`NodePort 30900`) in staging. |
+| **No metrics or alerts visible** | Missing `release: kube-prometheus-stack` label or Falco not installed | Check `kubectl get servicemonitor,prometheusrule -n monitoring`. |
 
 ---
 
-## 18. Limites et perspectives
+## 18. Project Outcomes and Future Improvements
 
-### Limites identifiées
-1. **Révocation stateless des JWT :** `app-service` et `file-service` ne consultent pas `auth-service` ; un jeton reste valide jusqu'à 15 minutes après désactivation d'un compte ([docs/design/rbac.md](docs/design/rbac.md)).
-2. **Clé symétrique partagée (`HS256`) :** tout service détenant `JWT_SECRET_KEY` peut techniquement signer un jeton ; une migration vers `RS256` (clé privée uniquement sur `auth-service`) renforcerait le cloisonnement.
-3. **ServiceAccount par défaut :** `gateway`, `auth-db` et `app-db` utilisent encore le `ServiceAccount` `default` dans le namespace ([docs/security/rbac-validation.md](docs/security/rbac-validation.md)).
-4. **Supervision SIEM/SOAR externe :** les règles Falco et scripts DefectDojo sont présents, mais la corrélation SIEM (Wazuh) et l'automatisation SOAR (n8n) ne sont pas intégrées dans ce dépôt.
-5. **TLS externe :** le Gateway écoute en HTTP (`NodePort` 30080/30081) ; la terminaison TLS via Ingress/cert-manager reste à ajouter pour une exposition Internet publique.
+### Concrete Achievements
 
-### Perspectives d'évolution
-- Passage des signatures JWT de `HS256` à `RS256`/`EdDSA` avec rotation automatisée.
-- Ajout d'un contrôleur Ingress avec TLS (`cert-manager` / Let's Encrypt).
-- Intégration complète des alertes Falco et Prometheus vers un SIEM (Wazuh) et des playbooks de remédiation automatisés (n8n).
-- Vérification d'e-mail à l'inscription et chiffrement applicatif de bout en bout des fichiers avant envoi vers MinIO.
+- **Complete DevSecOps pipeline:** 9 automated stages covering testing, secret detection, SAST, IaC auditing, image scanning, rootless builds, Cosign signing, k3s deployment, and two ZAP scans.
+- **Hardened software supply chain:** minimal images (`scratch` / `alpine`), non-root execution, verified digest-based deployment, and Kyverno `Enforce` admission control.
+- **Audited remediations:** documented and validated fixes for `VULN-01`, `VULN-02`, `VULN-03`, `CVE-2026-97054`, and incidents `INC-001` / `INC-002`.
+- **Runtime security visibility:** custom Falco rules and a Grafana dashboard provide visibility into Kubernetes runtime events and application performance.
+- **External SOC demonstration:** runtime security alerts can be handled through a separate SOC environment using Wazuh, TheHive, n8n, and email notifications.
+
+### Known Limitations
+
+- **Stateless JWT revocation:** `app-service` and `file-service` validate JWTs locally without querying `auth-service`; a token remains valid until its 15-minute expiration after an account is disabled ([docs/design/rbac.md](docs/design/rbac.md)).
+- **Shared symmetric JWT key (`HS256`):** all services validating JWTs share `JWT_SECRET_KEY`.
+- **Default ServiceAccount:** the `gateway`, `auth-db`, and `app-db` deployments still use the `default` ServiceAccount ([rbac-validation.md](docs/security/rbac-validation.md)).
+- **HTTP NodePort exposure:** the Gateway listens over HTTP (`30080` / `30081`) without integrated TLS Ingress termination.
+- **External monitoring dependencies:** Falco and DefectDojo rely on deployments outside this repository. Wazuh, TheHive, and n8n operate in a separate SOC environment and are not deployed as part of the DocVault k3s stack.
+
+### Future Improvements
+
+- Migrate JWT signing from `HS256` to `RS256` / `EdDSA`, with automated key rotation.
+- Add an Ingress controller with TLS termination (`cert-manager`).
+- Assign dedicated ServiceAccounts (`automountServiceAccountToken: false`) to `gateway`, `auth-db`, and `app-db`.
+- Formalize and extend the integration between Falco runtime alerts and the external SIEM/SOAR environment.
+- Version and document external SOC integration workflows separately from the DocVault application repository.
 
 ---
 
 ## 19. Conclusion
 
-**DocVault** démontre qu'il est possible de concilier une architecture microservices polyglotte moderne (React, FastAPI, Go, PostgreSQL, MinIO) avec un niveau élevé d'exigence **DevSecOps** sur un cluster léger **Kubernetes k3s**.
+**DocVault** demonstrates the implementation of a polyglot microservices platform (React, FastAPI, Go, PostgreSQL, and MinIO) with security integrated throughout the software development lifecycle and runtime deployment on **Kubernetes k3s**.
 
-En combinant des contrôles préventifs dans GitLab CI/CD (*Shift-Left*), une chaîne d'approvisionnement cryptographiquement vérifiée (BuildKit, Trivy, Cosign, Kyverno), un cloisonnement réseau strict (`NetworkPolicy`, Gateway unique) et une démarche d'audit documentée avant/après, la plateforme fournit une base reproductible, vérifiable et adaptée aux exigences d'un environnement de production sécurisé.
+By combining Shift-Left security controls in GitLab CI/CD, a signed and verified software supply chain enforced by Kyverno, strict network isolation, and reproducible audit evidence, the project provides a solid technical foundation for secure application delivery.
+
+The external SOC integration extends this approach by demonstrating how runtime security events can be monitored and handled through a separate security operations environment. Keeping the two environments independent while documenting their integration provides a clear view of both **DevSecOps engineering** and **security monitoring and incident response** capabilities.

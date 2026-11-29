@@ -1,5 +1,5 @@
 apiVersion: v2
 name: network-policies
-description: NetworkPolicies pour isoler les microservices
+description: NetworkPolicies for isolating the microservices
 type: application
 version: 0.1.0

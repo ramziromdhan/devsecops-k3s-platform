@@ -1,0 +1,30 @@
+# VULN-03 — Integrity Verification Execution Results (Staging)
+Date (UTC): 2026-11-29T02:04:49Z
+Target: http://192.168.1.150:30081
+Script: tests/e2e/upload-flow.sh
+
+== Contrôle positif
+OK    initiate
+OK    URL signée avec l'adresse publique
+OK    envoi sur MinIO
+OK    complete
+OK    statut ready
+== Contrôles négatifs
+OK    sans jeton refusé
+OK    jeton invalide refusé
+OK    complete par un autre utilisateur refusé
+OK    le propriétaire peut finaliser
+OK    hash déclaré faux : intégrité refusée
+OK    fichier corrompu non finalisable
+OK    partage du fichier d'un autre refusé
+OK    partage par le propriétaire
+OK    jeton de partage inconnu
+OK    téléchargement sans authentification refusé
+== Constats (non bloquants)
+OK    destinataire autorisé
+OK    tiers non autorisé
+== Vérification d'intégrité
+OK    tiers interdit de modifier l'intégrité
+OK    destinataire autorisé à déclarer l'intégrité
+OK    champ integrity_verified obligatoire
+RÉSULTAT : tous les contrôles passent

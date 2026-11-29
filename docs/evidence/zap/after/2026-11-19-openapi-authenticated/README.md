@@ -1,31 +1,31 @@
 # ZAP API Authenticated Scan — AFTER
 
-Date : 2026-11-19
-Environnement : Kubernetes staging
-Cible : http://192.168.1.150:30081
-Scanner : OWASP ZAP
-Mode : API Scan avec import OpenAPI
-Authentification : JWT via zap-auth-hook.py
+Date: 2026-11-19
+Environment: Kubernetes staging
+Target: http://192.168.1.150:30081
+Scanner: OWASP ZAP
+Mode: API Scan with OpenAPI import
+Authentication: JWT via zap-auth-hook.py
 
-## Couverture
+## Coverage
 
-- 8 routes distinctes dans OpenAPI
-- 9 opérations HTTP
-- 14 URL importées
-- 56 URL traitées par ZAP
+- 8 distinct routes in OpenAPI
+- 9 HTTP operations
+- 14 imported URLs
+- 56 URLs processed by ZAP
 
-## Résultats
+## Results
 
-- FAIL : 0
-- WARN : 2 types
-- PASS : 119
+- FAIL: 0
+- WARN: 2 types
+- PASS: 119
 
-### Alertes restantes
+### Remaining Alerts
 
 1. Unexpected Content-Type was returned
    - 37 instances
-   - Principalement des réponses HTML sur des chemins inexistants,
-     des erreurs HTTP et des URL générées pendant le scan.
+   - Mainly HTML responses on non-existent paths,
+     HTTP errors, and URLs generated during the scan.
 
 2. Cross-Origin-Resource-Policy Header Missing or Invalid
    - 4 instances
@@ -34,17 +34,17 @@ Authentification : JWT via zap-auth-hook.py
    - POST /auth/register
    - POST /items
 
-### Limites d'interprétation
+### Interpretation Limitations
 
-- Les réponses 403 sur les routes administrateur sont cohérentes
-  avec l'utilisation d'un compte standard.
-- Les réponses 429 indiquent une limitation de débit.
-- PASS signifie que la règle ZAP correspondante n'a pas détecté
-  de problème ; cela ne prouve pas l'absence de toute vulnérabilité.
+- HTTP 403 responses on administrator routes are consistent
+  with using a standard user account.
+- HTTP 429 responses indicate rate limiting.
+- PASS means the corresponding ZAP rule did not detect
+  an issue; it does not prove the absence of all vulnerabilities.
 
-## Fichiers
+## Files
 
-- report.html : rapport lisible
-- report.json : résultats exploitables
-- zap.log : journal du scan
-- docvault-openapi-staging.json : spécification utilisée
+- report.html: human-readable report
+- report.json: machine-readable results
+- zap.log: scan execution log
+- docvault-openapi-staging.json: OpenAPI specification used

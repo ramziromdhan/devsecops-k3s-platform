@@ -1,6 +1,6 @@
 FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS builder
 
-# Si vous n'utilisez pas de modules privés, vous pouvez retirer 'git'
+# Remove 'git' if private modules are not used
 RUN apk add --no-cache ca-certificates
 
 WORKDIR /build
@@ -10,7 +10,7 @@ RUN go mod download
 
 COPY . .
 
-# Ajout de -trimpath pour nettoyer les chemins de l'hôte
+# Add -trimpath to strip host build paths
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -trimpath \
     -ldflags="-w -s" \

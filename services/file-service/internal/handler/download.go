@@ -10,8 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// isAuthorizedRecipient vérifie que l'utilisateur authentifié
-// correspond au destinataire enregistré du partage.
+// isAuthorizedRecipient verifies that the authenticated user
+// matches the registered share recipient.
 func isAuthorizedRecipient(recipientEmail sql.NullString, authenticatedEmail string) bool {
 	if !recipientEmail.Valid {
 		return false
@@ -30,10 +30,10 @@ func isAuthorizedRecipient(recipientEmail sql.NullString, authenticatedEmail str
 func (h *Handler) DownloadFile(c *gin.Context) {
 	token := c.Param("token")
 
-	// Récupérer l'identité de l'utilisateur authentifié par JWT.
+	// Retrieve the authenticated user's identity from the JWT.
 	authenticatedEmail := strings.TrimSpace(c.GetString("email"))
 
-	// Valider le lien de partage et récupérer son destinataire.
+	// Validate the share link and retrieve its recipient.
 	var fileID, storageKey, sha256Hash string
 	var recipientEmail sql.NullString
 	var downloadCount, maxDownloads int
@@ -65,7 +65,7 @@ func (h *Handler) DownloadFile(c *gin.Context) {
 		return
 	}
 
-	// Refuser tout partage sans destinataire valide.
+	// Reject any share without a valid recipient.
 	if !isAuthorizedRecipient(recipientEmail, authenticatedEmail) {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": "Access denied: recipient not authorized",
@@ -80,7 +80,7 @@ func (h *Handler) DownloadFile(c *gin.Context) {
 		return
 	}
 
-	// Générer l'URL pré-signée uniquement après autorisation.
+	// Generate the pre-signed URL only after authorization succeeds.
 	downloadURL, err := h.minio.PresignedGetURL(
 		c.Request.Context(), storageKey, 5*time.Minute,
 	)
@@ -91,7 +91,7 @@ func (h *Handler) DownloadFile(c *gin.Context) {
 		return
 	}
 
-	// Incrémenter le compteur et logger.
+	// Increment the download counter and log the access.
 	h.db.ExecContext(c.Request.Context(), `
 	UPDATE share_links
 	SET download_count = download_count + 1
@@ -117,7 +117,7 @@ func (h *Handler) DownloadFile(c *gin.Context) {
 func (h *Handler) VerifyIntegrity(c *gin.Context) {
 	token := c.Param("token")
 
-	// Vérifier le format du JSON.
+	// Validate the JSON payload format.
 	var body struct {
 		IntegrityVerified *bool `json:"integrity_verified"`
 	}
@@ -136,7 +136,7 @@ func (h *Handler) VerifyIntegrity(c *gin.Context) {
 		return
 	}
 
-	// Récupérer l'identité issue du JWT.
+	// Retrieve the user identity from the JWT.
 	authenticatedEmail := strings.TrimSpace(c.GetString("email"))
 
 	if authenticatedEmail == "" {
@@ -146,7 +146,7 @@ func (h *Handler) VerifyIntegrity(c *gin.Context) {
 		return
 	}
 
-	// Vérifier que le partage existe et qu'il est encore valide.
+	// Verify that the share link exists and is still valid.
 	var recipientEmail sql.NullString
 
 	err := h.db.QueryRowContext(c.Request.Context(), `
@@ -173,7 +173,7 @@ func (h *Handler) VerifyIntegrity(c *gin.Context) {
 		return
 	}
 
-	// Seul le destinataire autorisé peut déclarer le résultat.
+	// Only the authorized recipient may submit the verification result.
 	if !isAuthorizedRecipient(recipientEmail, authenticatedEmail) {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": "Access denied: recipient not authorized",
@@ -181,8 +181,8 @@ func (h *Handler) VerifyIntegrity(c *gin.Context) {
 		return
 	}
 
-	// Mettre à jour le dernier téléchargement associé au partage.
-	// Le CTE permet d'utiliser ORDER BY et LIMIT correctement.
+	// Update the latest download log associated with this share link.
+	// The CTE allows ORDER BY and LIMIT to be used correctly.
 	result, err := h.db.ExecContext(c.Request.Context(), `
         WITH latest_download AS (
             SELECT dl.id

@@ -25,7 +25,7 @@ spec:
         fsGroup: 1001
         seccompProfile:
           type: RuntimeDefault
-      # ✅ Init container pour attendre MinIO
+      # ✅ Init container to wait for MinIO
       initContainers:
         - name: wait-for-minio
           image: busybox:1.35

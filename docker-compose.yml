@@ -3,7 +3,7 @@ services:
     image: postgres:15-alpine
     environment:
       POSTGRES_USER: authuser
-      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?définir AUTH_DB_PASSWORD dans .env}
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?set AUTH_DB_PASSWORD in .env}
       POSTGRES_DB: authdb
     volumes:
       - auth-db-data:/var/lib/postgresql/data
@@ -17,7 +17,7 @@ services:
     image: postgres:15-alpine
     environment:
       POSTGRES_USER: appuser
-      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?définir APP_DB_PASSWORD dans .env}
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
       POSTGRES_DB: appdb
     volumes:
       - app-db-data:/var/lib/postgresql/data
@@ -31,8 +31,8 @@ services:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?définir MINIO_ROOT_USER dans .env}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?définir MINIO_ROOT_PASSWORD dans .env}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
     volumes:
       - minio-data:/data
     ports:
@@ -43,7 +43,7 @@ services:
     build: ./services/auth-service
     environment:
       DATABASE_URL: postgresql://authuser:${AUTH_DB_PASSWORD}@auth-db:5432/authdb
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?définir JWT_SECRET_KEY dans .env}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
     depends_on:
       auth-db:
         condition: service_healthy
@@ -53,7 +53,7 @@ services:
     build: ./services/app-service
     environment:
       DATABASE_URL: postgresql://appuser:${APP_DB_PASSWORD}@app-db:5432/appdb
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?définir JWT_SECRET_KEY dans .env}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
     depends_on:
       app-db:
         condition: service_healthy
@@ -64,7 +64,7 @@ services:
     environment:
       PORT: "8003"
       DATABASE_URL: postgresql://appuser:${APP_DB_PASSWORD}@app-db:5432/appdb
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?définir JWT_SECRET_KEY dans .env}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
       MINIO_ENDPOINT: minio:9000
       MINIO_PUBLIC_ENDPOINT: localhost:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}

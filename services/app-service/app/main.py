@@ -42,7 +42,7 @@ ROLE_USER, ROLE_ADMIN = "user", "admin"
 
 
 def normalize_role(value) -> str:
-    # Échec fermé : seule la chaîne exacte "admin" donne les droits d'administration.
+    # Fail-closed: only the exact string "admin" grants administrator privileges.
     return ROLE_ADMIN if isinstance(value, str) and value == ROLE_ADMIN else ROLE_USER
 
 
@@ -84,7 +84,7 @@ def get_current_user_email(token: str = Depends(oauth2_scheme)):
 
 def get_current_claims(token: str = Depends(oauth2_scheme)) -> dict:
     payload = _decode(token)
-    # Le rôle du jeton n'est qu'une copie : absent ou inconnu, c'est "user".
+    # Token role is only a copy: if missing or unknown, default to "user".
     return {"email": payload["sub"], "role": normalize_role(payload.get("role"))}
 
 
@@ -99,13 +99,13 @@ class ItemCreate(BaseModel):
     title: str
     description: str
 
-# 1. Déclaration de l'application FastAPI
+# 1. FastAPI application declaration
 app = FastAPI(title="App Service", version="1.0.0")
 
 # Prometheus metrics endpoint
 Instrumentator().instrument(app).expose(app)
 
-# 2. Événement de démarrage avec boucle de retry (15 x 5s = 75s de tolérance)
+# 2. Startup event with retry loop (15 x 5s = 75s tolerance)
 @app.on_event("startup")
 def startup():
     max_retries = 15

@@ -21,7 +21,7 @@ RUN apt-get update \
 
 COPY --from=builder /install /usr/local
 
-# Aucun gestionnaire de paquets Python dans l'image finale
+# No Python package manager in the final image
 RUN python -m pip uninstall -y pip setuptools wheel
 
 WORKDIR /app

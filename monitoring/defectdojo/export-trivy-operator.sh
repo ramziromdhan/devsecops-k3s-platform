@@ -5,7 +5,7 @@ echo "=== Export Trivy Operator → DefectDojo ==="
 
 mkdir -p /tmp/trivy-operator-reports
 
-# Récupérer tous les VulnerabilityReports
+# Retrieve all VulnerabilityReports.
 kubectl get vulnerabilityreports -n devsecops-prod \
   -o json > /tmp/trivy-operator-reports/all-reports.json
 
@@ -22,7 +22,7 @@ for item in data['items']:
     report = item.get('report', {})
     vulns = report.get('vulnerabilities', [])
 
-    # Construire un rapport Trivy-compatible
+    # Build a Trivy-compatible report.
     trivy_report = {
         "Results": [{
             "Target": container,
@@ -45,7 +45,7 @@ for item in data['items']:
     print(f"  Generated: {outfile} ({len(vulns)} vulns)")
 PYEOF
 
-# Importer chaque rapport dans DefectDojo
+# Import each report into DefectDojo.
 for report_file in /tmp/trivy-operator-reports/*.json; do
     [ "$report_file" = "/tmp/trivy-operator-reports/all-reports.json" ] && continue
 
@@ -68,4 +68,4 @@ print('  ✅ OK' if 'test' in d else f'  ❌ {str(d)[:100]}')
 " 2>/dev/null
 done
 
-echo "=== Export terminé ==="
+echo "=== Export complete ==="

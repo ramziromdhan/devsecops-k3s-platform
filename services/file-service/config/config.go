@@ -9,7 +9,7 @@ type Config struct {
 	Port                string
 	JWTSecret           string
 	MinioEndpoint       string
-	MinioPublicEndpoint string // ← ajouter
+	MinioPublicEndpoint string // ← add
 	MinioAccessKey      string
 	MinioSecretKey      string
 	MinioBucket         string
@@ -19,7 +19,7 @@ type Config struct {
 
 func Load() *Config {
 	dbURL := getEnv("DATABASE_URL", "")
-	// Forcer sslmode=disable si pas déjà présent
+	// Force sslmode=disable if not already present
 	if dbURL != "" && !strings.Contains(dbURL, "sslmode") {
 		if strings.Contains(dbURL, "?") {
 			dbURL += "&sslmode=disable"

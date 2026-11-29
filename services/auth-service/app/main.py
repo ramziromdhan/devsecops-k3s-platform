@@ -12,7 +12,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 import jwt
 from jwt.exceptions import InvalidTokenError
 
-DATABASE_URL = os.environ["DATABASE_URL"]          # KeyError au démarrage si absent
+DATABASE_URL = os.environ["DATABASE_URL"]          # KeyError at startup if missing
 SECRET_KEY   = os.environ["JWT_SECRET_KEY"]
 if len(SECRET_KEY) < 32:
     raise RuntimeError("JWT_SECRET_KEY trop court (32 caractères minimum)")
@@ -23,11 +23,11 @@ ROLE_USER, ROLE_ADMIN = "user", "admin"
 
 
 def normalize_role(value) -> str:
-    # Échec fermé : seule la chaîne exacte "admin" donne les droits d'administration.
+    # Fail-closed: only the exact string "admin" grants administrator privileges.
     return ROLE_ADMIN if isinstance(value, str) and value == ROLE_ADMIN else ROLE_USER
 
 
-# ── Journal d'audit (JSON, sans donnée sensible) et métriques ────
+# ── Audit log (JSON, no sensitive data) and metrics ───────────────
 _audit = logging.getLogger("audit")
 _audit.setLevel(logging.INFO)
 _audit.propagate = False
@@ -51,7 +51,7 @@ AUTHZ_DENIED = Counter("auth_authz_denied_total", "Refus d'autorisation", ["reas
 LOGIN_FAILED = Counter("auth_login_failed_total", "Échecs de connexion", ["reason"])
 ROLE_ATTEMPT = Counter("auth_register_role_attempt_total", "Inscriptions contenant un champ role")
 
-# 1. Déclaration UNIQUE de l'application FastAPI D'ABORD
+# 1. SINGLE FastAPI application declaration FIRST
 app = FastAPI(title="Auth Service", version="1.1.0")
 
 # 2. lancer l'instrumentation Prometheus
@@ -75,7 +75,7 @@ class User(Base):
 
 def migrate_roles(conn):
     # create_all() ne modifie pas une table existante : migration idempotente.
-    # Le verrou consultatif évite que deux réplicas migrent en même temps.
+    # Advisory lock prevents two replicas from migrating concurrently.
     conn.execute(text("SELECT pg_advisory_xact_lock(727274)"))
     conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(16) NOT NULL DEFAULT 'user'"))
     conn.execute(text("""
@@ -88,10 +88,10 @@ def migrate_roles(conn):
     """))
 
 
-# 2. Gestionnaire de démarrage avec Retry (seul endroit où create_all et la migration sont appelés)
+# 2. Startup handler with retry (only place where create_all and migration are called)
 @app.on_event("startup")
 def startup():
-    """Connexion DB avec retry : attend que PostgreSQL soit prêt."""
+    """Connect to DB with retry: wait for PostgreSQL to be ready."""
     max_retries = 15
     for attempt in range(max_retries):
         try:
@@ -148,14 +148,14 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     if not isinstance(email, str) or not email:
         raise credentials_exception
     user = db.query(User).filter(User.email == email).first()
-    # Un compte désactivé est refusé même avec un jeton encore valide.
+    # A disabled account is rejected even with a still-valid token.
     if user is None or not user.is_active:
         raise credentials_exception
     return user
 
 
 def require_admin(request: Request, user: User = Depends(get_current_user)):
-    # Le rôle est lu en base (source de vérité), pas dans le jeton.
+    # Role is read from the database (source of truth), not from the token.
     if normalize_role(user.role) != ROLE_ADMIN:
         AUTHZ_DENIED.labels(reason="not_admin").inc()
         audit("authz_denied", request, user_id=user.id, path=request.url.path)
@@ -165,7 +165,7 @@ def require_admin(request: Request, user: User = Depends(get_current_user)):
 
 # ── Schemas ───────────────────────────────────────────────────────
 class UserCreate(BaseModel):
-    # extra="allow" : un champ "role" envoyé par le client est reçu, détecté, puis ignoré.
+    # extra="allow": a "role" field sent by the client is received, detected, then ignored.
     model_config = ConfigDict(extra="allow")
     email: EmailStr
     password: str
@@ -204,7 +204,7 @@ def register(request: Request, user: UserCreate, db: Session = Depends(get_db)):
     db_user = User(
         email=user.email,
         hashed_password=get_password_hash(user.password),
-        role=ROLE_USER,          # imposé côté serveur, jamais lu depuis la requête
+        role=ROLE_USER,          # enforced server-side, never read from request
     )
     db.add(db_user)
     db.commit()
@@ -220,7 +220,7 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
         audit("login_failed", request, reason="bad_credentials")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect credentials")
     if not user.is_active:
-        # Même message que pour un mauvais mot de passe : l'état du compte n'est pas révélé.
+        # Same message as an invalid password: account status is not disclosed.
         LOGIN_FAILED.labels(reason="inactive").inc()
         audit("login_failed", request, reason="inactive", user_id=user.id)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect credentials")
@@ -268,8 +268,8 @@ def admin_set_status(
         audit("admin_status_refused", request, actor=admin.id, target=user_id, reason="self")
         raise HTTPException(status_code=400, detail="You cannot change your own status")
 
-    # Verrou sur les administrateurs actifs (ordre stable : pas d'interblocage), puis relecture
-    # de l'acteur : deux administrateurs ne peuvent pas se désactiver mutuellement en parallèle.
+    # Lock active administrators in a stable order to prevent deadlocks, then re-read
+    # of the actor: two administrators cannot deactivate each other concurrently.
     active_admins = (
         db.query(User).populate_existing()
         .filter(User.role == ROLE_ADMIN, User.is_active.is_(True))

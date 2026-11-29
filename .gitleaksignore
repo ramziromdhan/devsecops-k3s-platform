@@ -1,7 +1,7 @@
 # Exceptions revues le 2026-11-08.
-# Faux jetons volontaires (valeurs "inval...", 13 à 18 caractères) dans des
-# commandes curl d'anciens scripts de test négatifs. Aucune valeur exploitable.
-# À réexaminer avant le 2027-02-08.
+# Intentional dummy tokens ("inval..." values, 13 to 18 characters) in
+# curl commands of legacy negative test scripts. No exploitable secret.
+# Re-evaluate before 2027-02-08.
 54dc0e91dc5328d6ea67c665d0778c446b45a7f3:.github/workflows/pipeline.yml:curl-auth-header:505
 c82ae34afe51a4a1d18673cdde9027df3f37212d:tests/security/run-full-security-suite.sh:curl-auth-header:45
 7b1c546bd68c434c72a6473981f5375c1e9f85af:.github/workflows/pipeline.yml:curl-auth-header:370
