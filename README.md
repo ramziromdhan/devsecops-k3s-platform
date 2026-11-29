@@ -365,25 +365,15 @@ The [.gitlab-ci.yml](.gitlab-ci.yml) file defines **9 sequential stages** and **
 
 
 ```mermaid
-
 flowchart TD
-
-&#x20;   S1["1. test\<br/>startup-and-jwt | generate-openapi"] --> S2["2. security\<br/>gitleaks | semgrep | bandit | trivy-deps | checkov-helm"]
-
-&#x20;   S2 --> S3["3. build\<br/>buildkit-images (4 rootless images)"]
-
-&#x20;   S3 --> S4["4. scan-images\<br/>scan-images (Trivy HIGH/CRITICAL)"]
-
-&#x20;   S4 --> S5["5. sign\<br/>sign-images (Cosign by digest)"]
-
-&#x20;   S5 --> S6["6. verify\<br/>verify-images (cosign verify)"]
-
-&#x20;   S6 --> S7["7. deploy\<br/>deploy-staging (Helm k3s)"]
-
-&#x20;   S7 --> S8["8. security-dast\<br/>dast-staging | zap-api-staging"]
-
-&#x20;   S8 --> S9["9. promote\<br/>deploy-production (Manual)"]
-
+    S1["Stage 1: test<br/>startup-and-jwt | generate-openapi"] --> S2["Stage 2: security<br/>gitleaks | semgrep | bandit | trivy-deps | checkov-helm"]
+    S2 --> S3["Stage 3: build<br/>buildkit-images (4 rootless images)"]
+    S3 --> S4["Stage 4: scan-images<br/>scan-images (Trivy HIGH/CRITICAL)"]
+    S4 --> S5["Stage 5: sign<br/>sign-images (Cosign by digest)"]
+    S5 --> S6["Stage 6: verify<br/>verify-images (cosign verify)"]
+    S6 --> S7["Stage 7: deploy<br/>deploy-staging (Helm k3s)"]
+    S7 --> S8["Stage 8: security-dast<br/>dast-staging | zap-api-staging"]
+    S8 --> S9["Stage 9: promote<br/>deploy-production (Manual)"]
 ```
 
 
@@ -655,47 +645,26 @@ The SOC environment uses the following components:
 The following diagram illustrates the demonstrated security monitoring and incident response workflow. It represents the logical relationship between the two environments, not a single deployment.
 
 
-
 ```mermaid
-
 flowchart LR
+    subgraph K8S["Environment 1 — DocVault / k3s"]
+        PODS["Kubernetes Workloads"]
+        FALCO["Falco Runtime Detection"]
+        PODS --> FALCO
+    end
 
-&#x20;   subgraph K8S["Environment 1 — DocVault / k3s"]
+    subgraph SOC["Environment 2 — External SOC (Separate Machine)"]
+        WAZUH["Wazuh SIEM"]
+        THEHIVE["TheHive Incident Management"]
+        N8N["n8n SOAR Workflow"]
+        EMAIL["Gmail Notifications"]
 
-&#x20;       PODS["Kubernetes Workloads"]
+        WAZUH --> THEHIVE
+        WAZUH --> N8N
+        N8N --> EMAIL
+    end
 
-&#x20;       FALCO["Falco Runtime Detection"]
-
-&#x20;       PODS --> FALCO
-
-&#x20;   end
-
-
-
-&#x20;   subgraph SOC["Environment 2 — External SOC (Separate Machine)"]
-
-&#x20;       WAZUH["Wazuh SIEM"]
-
-&#x20;       THEHIVE["TheHive Incident Management"]
-
-&#x20;       N8N["n8n SOAR Workflow"]
-
-&#x20;       EMAIL["Gmail Notifications"]
-
-
-
-&#x20;       WAZUH --> THEHIVE
-
-&#x20;       WAZUH --> N8N
-
-&#x20;       N8N --> EMAIL
-
-&#x20;   end
-
-
-
-&#x20;   FALCO -->|"Security Alert Forwarding"| WAZUH
-
+    FALCO -->|"Security Alert Forwarding"| WAZUH
 ```
 
 
